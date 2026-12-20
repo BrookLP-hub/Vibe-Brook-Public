@@ -41,6 +41,7 @@ eigene Aufnahmen, lizenzierte Quellen).
 - Upload beliebig grosser Dateien ueber die Web-UI in den ROM-Ordner (Mehrfachauswahl)
 - ROM-Auto-Sortierung: Uploads (Web und Telegram) landen je nach Endung in System-Unterordnern (NES, SNES, N64, GB, GBC, GBA, MegaDrive, MasterSystem, GameGear, Dreamcast, PlayStation, PSP, GameCube, Wii); mehrdeutige Endungen und ZIPs bleiben im ROM-Wurzelordner
 - Dateisystem-Test in der Web-UI: Ordner aus Sicht des Dienstes ansehen, inklusive Schreibbarkeit
+- Dateibrowser mit Vorschau und Download: gezogene Xbox-Logs direkt als .log oder .txt aufs Handy laden
 
 ## Deployment auf dem Homedroid
 
@@ -82,6 +83,8 @@ existiert (HD_OUTPUT_DIR/config.json ueberschreiben ihn).
     GET       /api/libraries                                       Audiobookshelf-Bibliotheken
     GET/POST  /api/settings                                         Bot- und Xbox-Einstellungen
     POST      /api/upload?name=...                                 Datei in den ROM-Ordner streamen
+    GET       /api/download?path=...&txt=1                        Datei aus Roms/XboxLogs/Audiobooks/App-Config als Download (txt=1: als .txt)
+    GET       /api/file?path=...                                   Textvorschau, bei grossen Dateien nur die letzten 64k
 
 Alle Funktionen sind auch ueber die Web-UI erreichbar.
 
