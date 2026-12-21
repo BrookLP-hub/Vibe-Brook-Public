@@ -233,6 +233,15 @@ module.exports = function start(ctx) {
         await sleep(3000);
         const res = await xbox.installAppx(xboxCfg(), [msix].concat(cer));
         installed = Boolean(res && res.ok);
+        if (!installed && /already installed|reinstallation/i.test(String((res && res.message) || ''))) {
+          // Rettungsanker: die Konsole HAT diese Version bereits (z.B.
+          // manuell installiert) - WDP 0x80073D06. Kein Rundenabbruch,
+          // kein Retry-Verbrauch: weiter zum Start. Faellt auch dann
+          // zurueck, wenn listApps die Konsolen-Version nicht liefern
+          // konnte (consoleVer leer) und der Installversuch uebrig blieb.
+          lines.push('Install: bereits auf der Konsole vorhanden (WDP-Block 0x80073D06) - uebersprungen.');
+          installed = true;
+        }
         lines.push('Install: ' + (installed ? 'ok' : 'FEHLGESCHLAGEN - ' + String((res && res.message) || '').slice(0, 160)));
         if (!installed) throw new Error('Installation fehlgeschlagen: ' + String((res && res.message) || 'unbekannt'));
         state.installedVersion = version;
