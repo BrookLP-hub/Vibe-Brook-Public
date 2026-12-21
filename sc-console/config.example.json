@@ -1,0 +1,9 @@
+{
+  "_kommentar": "Optional. Alle Einstellungen gehen bequemer ueber den Setup-Tab der Web-UI. Persistenter Speicherort: /storage/emulated/0/sc-console/config.json",
+  "xboxHost": "192.168.1.104:11443",
+  "xboxUser": "",
+  "xboxPass": "",
+  "romDir": "/storage/emulated/0/Roms",
+  "tgToken": "",
+  "tgChatId": ""
+}

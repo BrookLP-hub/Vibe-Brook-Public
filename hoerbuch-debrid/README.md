@@ -7,8 +7,14 @@ danach einen Bibliotheks-Scan an. Kurz spaeter taucht das Hoerbuch in der
 Audiobookshelf-App auf.
 
 Dazu kommen ein Telegram-Bot (Jobs vom Handy aus starten, Push-Nachricht bei
-fertigem Download) und ein Xbox-Pusher (Apps und Dateien im Dev Mode der Xbox
-Series S installieren bzw. pushen, Konsole fernsteuern).
+fertigem Download, /xbox Wake-on-LAN).
+
+**Umzug (21.12.):** Der komplette Xbox-Teil (Pusher, SC-Startdateien,
+Autoloop, Xbox-Portal-Zugriff) ist in das eigene Deployment `sc-console/`
+gezogen - gleiche Repo, Startkommando `node sc-console/server.js`, Port 8191.
+Dieses Paket hier ist wieder reiner Hoerbuch-Downloader + Bot. Die
+Xbox-Portal-Zugangsdaten liegen jetzt in der sc-console-Konfiguration
+(Setup-Tab ihrer Web-UI).
 
 Nur fuer Inhalte verwenden, zu deren Bezug du berechtigt bist (gemeinfreie Werke,
 eigene Aufnahmen, lizenzierte Quellen).
@@ -29,13 +35,6 @@ eigene Aufnahmen, lizenzierte Quellen).
 - Befehle: /status, /scan, /xbox (Wake-on-LAN fuer die Xbox), /id, /help
 - Dokumente bis 20 MiB (Telegram-Limit) landen im ROM-Ordner; groessere Dateien ueber die Web-UI
 - Konfiguration (Token, Chat-ID, Xbox-MAC, Broadcast) ueber Umgebungsvariablen oder komfortabel ueber die Web-UI-Einstellungen; der Token wird nie zurueckgegeben
-
-### Xbox-Pusher (Xbox Series S im Dev Mode)
-- Spricht im LAN mit dem Xbox Device Portal (HTTPS, Basic Auth, selbstsigniertes Zertifikat, CSRF-Handling inklusive)
-- Installiert Appx-/Msix-Dateien samt Zertifikat, mit Statusabfrage bis die Installation durch ist
-- Pusht Dateien und Ordner in den LocalState eines Zielpakets; ZIP-Dateien werden auf der Konsole entpackt, die Ziel-Ordnerstruktur kann im ZIP mit angelegt werden
-- Fernsteuerung: Apps starten und beenden, laufende Prozesse anzeigen, TV-Screenshot abrufen
-- Zugangsdaten (Host, User, Pass) und ROM-Quellordner in den Einstellungen
 
 ### Datei-Management
 - Upload beliebig grosser Dateien ueber die Web-UI in den ROM-Ordner (Mehrfachauswahl)
@@ -81,7 +80,7 @@ existiert (HD_OUTPUT_DIR/config.json ueberschreiben ihn).
     POST      /api/scan?refresh=1                                  Bibliotheks-Scan anstossen
     GET       /api/fs?path=...                                    Dateisystem aus Sicht des Dienstes
     GET       /api/libraries                                       Audiobookshelf-Bibliotheken
-    GET/POST  /api/settings                                         Bot- und Xbox-Einstellungen
+    GET/POST  /api/settings                                         Bot-Einstellungen (Xbox-Portal-Zugang: siehe sc-console)
     POST      /api/upload?name=...                                 Datei in den ROM-Ordner streamen
     GET       /api/download?path=...&txt=1                        Datei aus Roms/XboxLogs/Audiobooks/App-Config als Download (txt=1: als .txt)
     GET       /api/file?path=...                                   Textvorschau, bei grossen Dateien nur die letzten 64k

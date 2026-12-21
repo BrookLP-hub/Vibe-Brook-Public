@@ -85,104 +85,6 @@
   <div id="jobs"></div>
 </section>
 
-<section class="view" id="view-xb">
-  <div class="card">
-    <h2>🎮 Apps &amp; Steuerung<span class="sub">Xbox Device Portal (Dev Mode)</span></h2>
-    <div class="btnrow" style="margin-top:10px;"><button onclick="xboxApps()">App-Liste laden</button></div>
-    <label class="f">Ziel-Paket</label>
-    <select id="xbox_pkg" class="cfg"><option value="">erst App-Liste laden</option></select>
-    <div class="btnrow">
-      <button class="primary" onclick="xboxLaunch()">▶ Starten</button>
-      <button onclick="xboxKill()">■ Beenden</button>
-    </div>
-    <div class="btnrow">
-      <button onclick="xboxShot()">📸 TV-Screenshot</button>
-      <button class="danger" onclick="xboxUninstall()">🗑 Deinstallieren</button>
-    </div>
-    <img id="xbox_shot" alt="TV-Screenshot" style="max-width:100%;border-radius:12px;display:none;margin-top:10px;">
-    <p class="res" id="xb_ctl"></p>
-  </div>
-
-  <details class="card" id="xb_browse_card">
-    <summary>Konsole durchsuchen</summary>
-    <p class="muted">Ordner antippen zum Navigieren, Datei antippen zum Lesen.</p>
-    <div class="crumbs" id="xb_crumbs"></div>
-    <div id="xb_list"></div>
-    <div class="btnrow">
-      <button onclick="xboxBrowse('')">LocalState-Root</button>
-      <button onclick="xboxBrowse('/')">Paket-Root</button>
-      <button onclick="xboxFolders()">Ordnerorte</button>
-    </div>
-    <label class="f">Pfad manuell (z.B. games/severedchains)</label>
-    <input id="xbox_path" class="cfg" placeholder="leer = LocalState-Root, / = Paket-Root">
-    <div class="btnrow"><button onclick="xboxBrowse(document.getElementById('xbox_path').value)">Anzeigen</button></div>
-    <label class="f">Ordnerort (Standard LocalAppData)</label>
-    <input id="xbox_folder" class="cfg" placeholder="LocalAppData">
-    <div class="btnrow"><button class="danger" onclick="xboxDelete()">⚠ Pfad aus Feld oben löschen (rekursiv!)</button></div>
-    <p class="res" id="xb_browse"></p>
-  </details>
-
-  <details class="card">
-    <summary>Datei lesen</summary>
-    <label class="f">Datei im LocalState, z.B. tiramisu.log oder games/severedchains/launch.bat</label>
-    <input id="xbox_readfile" class="cfg" placeholder="tiramisu.log">
-    <div class="btnrow">
-      <button onclick="xboxReadManual()">Lesen (letzte 64k)</button>
-      <button onclick="copyEl('xbox_filecontent')">Kopieren</button>
-    </div>
-    <pre class="code" id="xbox_filecontent" style="display:none;"></pre>
-    <p class="res" id="xb_read"></p>
-  </details>
-
-  <details class="card">
-    <summary>Logs auf den Homedroid ziehen</summary>
-    <p class="muted">tiramisu.log, Crash-Report, hs_err und *.log aus SC/JDK-Ordnern. Danach im Tab "Dateien" bei XboxLogs herunterladen.</p>
-    <div class="btnrow"><button onclick="xboxLogs()">Alle Logs ziehen</button></div>
-    <div id="xb_logs_list"></div>
-    <p class="res" id="xb_logs"></p>
-  </details>
-
-  <details class="card">
-    <summary>Autoloop: SC-Runde vollautomatisch</summary>
-    <p class="muted">Beobachtet die CI-Releases des Tiramisu-Forks (alle paar Minuten). Neue Version: automatisch auf die Konsole installieren, Severed Chains starten, Logs ziehen, Telegram-Kurzfassung. Ergebnis erscheint hier und im Status.</p>
-    <div class="btnrow">
-      <button class="primary" onclick="autoloopRun()">▶ Runde jetzt fahren</button>
-      <button onclick="autoloopToggle()">⏯ Autoloop an/aus</button>
-    </div>
-    <p class="res" id="xb_autoloop"></p>
-  </details>
-
-  <details class="card">
-    <summary>Dateien pushen &amp; Pakete installieren</summary>
-    <label class="f">Quelle (aus dem ROM-Ordner)</label>
-    <div class="btnrow" style="margin-top:4px;"><button onclick="xboxSrc()">Quelle aktualisieren</button></div>
-    <select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
-    <label class="f">Ziel-Unterordner in LocalState</label>
-    <input id="xbox_dest" class="cfg" list="xbox_dest_presets" placeholder="leer = LocalState-Root">
-    <datalist id="xbox_dest_presets">
-      <option value="Games">RetroArch: ROMs</option>
-      <option value="TwilitRealm/Dusklight/texture_replacements">Dusklight: Texturen (GZ2)</option>
-      <option value="games/severedchains">Tiramisu: Severed Chains</option>
-    </datalist>
-    <label class="f" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="xbox_makepath"> Ziel-Ordnerstruktur im ZIP mit anlegen</label>
-    <div class="btnrow">
-      <button class="primary" onclick="xboxPush()">⬆ Pushen</button>
-      <button onclick="xboxInstall()">📦 Appx installieren</button>
-    </div>
-    <p class="res" id="xb_push"></p>
-  </details>
-
-  <details class="card">
-    <summary>Severed Chains (Tiramisu)</summary>
-    <p class="muted">Erzeugt tiramisu_exe.txt + tiramisu_args.txt im ROM-Ordner, dann per Push nach games/severedchains schieben.</p>
-    <div class="btnrow">
-      <button onclick="xboxScFiles()">Spiel-Argumente erzeugen</button>
-      <button onclick="xboxScFiles('version')">Nur "-version" (Diagnose)</button>
-    </div>
-    <p class="res" id="xb_sc"></p>
-  </details>
-</section>
-
 <section class="view" id="view-files">
   <div class="card">
     <h2>⬆ Auf den Homedroid laden<span class="sub">Läuft direkt in den ROM-Ordner. Kleine Dateien gehen auch als Anhang an den Telegram-Bot (max 20 MiB).</span></h2>
@@ -223,12 +125,6 @@
     <input id="set_xboxMac" class="cfg" placeholder="z.B. AA:BB:CC:DD:EE:FF">
     <label class="f">Broadcast-Adresse</label>
     <input id="set_xboxBroadcast" class="cfg" placeholder="Standard 192.168.1.255">
-    <label class="f">Xbox Device Portal Host</label>
-    <input id="set_xboxHost" class="cfg" placeholder="z.B. 192.168.1.104:11443">
-    <label class="f">Xbox Portal Benutzername</label>
-    <input id="set_xboxUser" class="cfg" placeholder="wird nie angezeigt">
-    <label class="f">Xbox Portal Passwort</label>
-    <input id="set_xboxPass" class="cfg" type="password" placeholder="wird nie angezeigt">
     <label class="f">ROM-Ordner auf dem Homedroid</label>
     <input id="set_romDir" class="cfg" placeholder="/storage/emulated/0/Roms">
     <div class="btnrow"><button class="primary" onclick="saveSettings()">Speichern &amp; Dienst neu starten</button></div>
@@ -254,9 +150,6 @@
 </div></nav>
 <script>
 var stateNames = { queued:'wartet', debrid:'an Debrid', waiting:'Debrid lädt', saving:'speichert', scanning:'ABS-Scan', done:'fertig', error:'Fehler' };
-var XBOX_FAMILY = {};
-var XBOX_RID = {};
-var XB = { path: '' };
 var HD = { path: '', loaded: false };
 var lastJobs = '';
 
@@ -265,14 +158,13 @@ function $(id) { return document.getElementById(id); }
 function setRes(id, t, err) { var el = $(id); if (!el) return; el.textContent = t || ''; el.className = 'res' + (err ? ' err' : ''); }
 
 function tab(v) {
-  var views = ['hb', 'xb', 'files', 'setup'];
+  var views = ['hb', 'files', 'setup'];
   for (var i = 0; i < views.length; i++) {
     var on = views[i] === v;
     $('view-' + views[i]).className = 'view' + (on ? ' active' : '');
     $('tab-' + views[i]).className = on ? 'active' : '';
   }
   if (v === 'files' && !HD.loaded) hdGo('/storage/emulated/0/XboxLogs');
-  if (v === 'xb') autoloopRefresh();
 }
 
 async function refresh() {
@@ -358,10 +250,7 @@ async function loadSettings() {
     $('set_tgChatId').value = d.tgChatId || '';
     $('set_xboxMac').value = d.xboxMac || '';
     $('set_xboxBroadcast').value = d.xboxBroadcast || '';
-    $('set_xboxHost').value = d.xboxHost || '';
     $('set_romDir').value = d.romDir || '';
-    $('set_xboxUser').placeholder = d.xboxUserSet ? 'Xbox Portal Benutzername (gesetzt)' : 'Xbox Portal Benutzername';
-    $('set_xboxPass').placeholder = d.xboxPassSet ? 'Xbox Portal Passwort (gesetzt)' : 'Xbox Portal Passwort';
   } catch (e) {}
 }
 
@@ -370,169 +259,25 @@ async function saveSettings() {
     tgChatId: $('set_tgChatId').value.trim(),
     xboxMac: $('set_xboxMac').value.trim(),
     xboxBroadcast: $('set_xboxBroadcast').value.trim(),
-    xboxHost: $('set_xboxHost').value.trim(),
     romDir: $('set_romDir').value.trim()
   };
   var tok = $('set_tgToken').value.trim();
   if (tok) payload.tgToken = tok;
-  var xu = $('set_xboxUser').value.trim();
-  if (xu) payload.xboxUser = xu;
-  var xp = $('set_xboxPass').value.trim();
-  if (xp) payload.xboxPass = xp;
   var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   var d = await r.json();
   setRes('setresult', d.error ? 'Fehler: ' + d.error : (d.note || 'OK, Dienst startet neu.'), !!d.error);
   $('set_tgToken').value = '';
-  $('set_xboxPass').value = '';
 }
 
-async function xboxApps() {
-  setRes('xb_ctl', 'Lade Apps...');
-  try {
-    var r = await fetch('/api/xbox/apps');
-    var d = await r.json();
-    if (d.error) return setRes('xb_ctl', 'Fehler: ' + d.error, 1);
-    var opts = '';
-    for (var i = 0; i < d.apps.length; i++) {
-      XBOX_FAMILY[d.apps[i].fullName] = d.apps[i].familyName || '';
-      XBOX_RID[d.apps[i].fullName] = d.apps[i].rid || '';
-      opts += '<option value="' + esc(d.apps[i].fullName) + '">' + esc(d.apps[i].name) + '</option>';
-    }
-    $('xbox_pkg').innerHTML = opts || '<option value="">(keine Apps)</option>';
-    setRes('xb_ctl', d.apps.length + ' Apps gefunden.');
-  } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
-}
 
-async function xboxLaunch() {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_ctl', 'Erst Apps laden und Paket wählen.', 1);
-  setRes('xb_ctl', 'Starte ' + pkg + '...');
-  try {
-    var r = await fetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '', rid: XBOX_RID[pkg] || '' }) });
-    var d = await r.json();
-    setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-  } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
-}
 
-async function xboxKill() {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_ctl', 'Erst Apps laden und Paket wählen.', 1);
-  try {
-    var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
-    var d = await r.json();
-    setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-  } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
-}
 
-async function xboxUninstall() {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_ctl', 'Erst Apps laden und Paket wählen.', 1);
-  if (!confirm('App inkl. LocalState-Daten deinstallieren? ' + pkg)) return;
-  setRes('xb_ctl', 'Deinstalliere...');
-  try {
-    var r = await fetch('/api/xbox/uninstall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
-    var d = await r.json();
-    setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-  } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
-}
 
-function xboxShot() {
-  setRes('xb_ctl', 'Hole TV-Screenshot...');
-  var img = $('xbox_shot');
-  img.style.display = 'block';
-  img.src = '/api/xbox/screenshot?ts=' + Date.now();
-  img.onload = function () { setRes('xb_ctl', 'Screenshot aktualisiert.'); };
-  img.onerror = function () { setRes('xb_ctl', 'Screenshot fehlgeschlagen.', 1); };
-}
 
-async function xboxFolders() {
-  setRes('xb_browse', 'Lade Ordnerorte...');
-  try {
-    var r = await fetch('/api/xbox/knownfolders');
-    var d = await r.json();
-    if (d.error) return setRes('xb_browse', 'Fehler: ' + d.error, 1);
-    setRes('xb_browse', 'Verfügbare Ordnerorte: ' + ((d.folders && d.folders.length) ? d.folders.join(', ') : '(leere Antwort)'));
-  } catch (e) { setRes('xb_browse', 'Fehler: ' + e, 1); }
-}
 
-async function xboxBrowse(p) {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_browse', 'Erst Apps laden und Paket wählen.', 1);
-  XB.path = (p == null ? '' : String(p));
-  setRes('xb_browse', 'Durchsuche ' + (XB.path || 'LocalState-Root') + '...');
-  try {
-    var kf = ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
-    var r = await fetch('/api/xbox/files?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(XB.path));
-    var d = await r.json();
-    if (d.error) return setRes('xb_browse', 'Fehler: ' + d.error, 1);
-    renderXbBrowse(d);
-  } catch (e) { setRes('xb_browse', 'Fehler: ' + e, 1); }
-}
 
-function renderXbBrowse(d) {
-  var items = d.items || [];
-  var p = XB.path || '';
-  var crumbs = p.indexOf('/') === 0
-    ? '<button data-xbc="/">Paket-Root</button>'
-    : '<button data-xbc="">LocalState</button>';
-  var parts = p.split('/').filter(Boolean);
-  var acc = p.indexOf('/') === 0 ? '/' : '';
-  for (var i = 0; i < parts.length; i++) {
-    if (acc === '') acc = parts[i];
-    else if (acc === '/') acc = '/' + parts[i];
-    else acc = acc + '/' + parts[i];
-    crumbs += ' <span class="sep">›</span> <button data-xbc="' + esc(acc) + '">' + esc(parts[i]) + '</button>';
-  }
-  $('xb_crumbs').innerHTML = crumbs;
-  var dirs = [], files = [];
-  for (i = 0; i < items.length; i++) {
-    var it = items[i];
-    var isFile = (it.Type === 32) || ((it.FileSize !== undefined && it.FileSize !== null) && it.Type !== 16);
-    (isFile ? files : dirs).push(it);
-  }
-  dirs.sort(function (a, b) { return String(a.Name).localeCompare(String(b.Name)); });
-  files.sort(function (a, b) { return String(a.Name).localeCompare(String(b.Name)); });
-  var html = '<div class="rows">';
-  for (i = 0; i < dirs.length && i < 60; i++) {
-    html += '<div class="row dir" data-nav="' + esc(String(dirs[i].Name)) + '"><span class="ico">📁</span><span class="nm">' + esc(String(dirs[i].Name)) + '</span></div>';
-  }
-  for (i = 0; i < files.length && i < 60; i++) {
-    var f = files[i];
-    var kb = f.FileSize ? '<span class="sz">' + Math.max(1, Math.round(f.FileSize / 1024)) + ' KiB</span>' : '';
-    html += '<div class="row file" data-read="' + esc(String(f.Name)) + '"><span class="ico">📄</span><span class="nm">' + esc(String(f.Name)) + '</span>' + kb + '</div>';
-  }
-  html += '</div>';
-  if (!items.length) html = '<p class="muted">Ordner ist leer.</p>';
-  if (items.length > 120) html += '<p class="muted">+' + (items.length - 120) + ' weitere (je max. 60 Ordner/Dateien angezeigt)</p>';
-  $('xb_list').innerHTML = html;
-  setRes('xb_browse', (dirs.length + files.length) + ' Einträge');
-  $('xb_browse_card').open = true;
-}
 
-async function xboxReadFile(name, sub) {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_read', 'Erst Apps laden und Paket wählen.', 1);
-  setRes('xb_read', 'Lese ' + name + '...');
-  try {
-    var kf = ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
-    var sp = (sub == null ? (XB.path || '') : sub);
-    var r = await fetch('/api/xbox/read?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(sp) + '&name=' + encodeURIComponent(name));
-    var d = await r.json();
-    if (d.error) return setRes('xb_read', 'Fehler: ' + d.error, 1);
-    $('xbox_filecontent').style.display = 'block';
-    $('xbox_filecontent').textContent = d.content || '(leer)';
-    setRes('xb_read', d.name + ' gelesen (' + d.size + ' Zeichen' + (d.size > 65536 ? ', letzte 64k' : '') + ')');
-  } catch (e) { setRes('xb_read', 'Fehler: ' + e, 1); }
-}
 
-async function xboxReadManual() {
-  var nm = ($('xbox_readfile').value || '').trim();
-  if (!nm) return setRes('xb_read', 'Dateinamen angeben.', 1);
-  var sub = '';
-  var ix = nm.lastIndexOf('/');
-  if (ix !== -1) { sub = nm.substring(0, ix); nm = nm.substring(ix + 1); }
-  xboxReadFile(nm, sub);
-}
 
 function copyEl(id) {
   var el = $(id);
@@ -553,89 +298,11 @@ function copyFallback(t) {
   document.body.removeChild(ta);
 }
 
-async function xboxDelete() {
-  var pkg = $('xbox_pkg').value;
-  var p = ($('xbox_path').value || '').trim();
-  if (!pkg || !p) return setRes('xb_browse', 'Paket wählen und den zu löschenden Unterordner ins Pfad-Feld eintragen.', 1);
-  if (!confirm('Rekursiv löschen: ' + p + '? Das kann nicht rückgängig gemacht werden.')) return;
-  setRes('xb_browse', 'Lösche ' + p + '...');
-  try {
-    var r = await fetch('/api/xbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, path: p, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
-    var d = await r.json();
-    setRes('xb_browse', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-  } catch (e) { setRes('xb_browse', 'Fehler: ' + e, 1); }
-}
 
-async function xboxLogs() {
-  var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_logs', 'Ziel-Paket wählen.', 1);
-  setRes('xb_logs', 'Ziehe Logs von der Xbox (kann einige Sekunden dauern)...');
-  try {
-    var r = await fetch('/api/xbox/logs?package=' + encodeURIComponent(pkg));
-    var d = await r.json();
-    if (d.error) return setRes('xb_logs', 'Fehler: ' + d.error, 1);
-    var rows = '';
-    for (var i = 0; i < (d.files || []).length; i++) {
-      var f = d.files[i];
-      rows += '<div class="row"><span class="ico">' + (f.ok ? '📄' : '➖') + '</span><span class="nm">' + esc(f.name) + '</span>' + (f.ok ? '<span class="sz">' + Math.round((f.size || 0) / 1024) + ' KiB</span>' : '<span class="sz">fehlt</span>') + '</div>';
-    }
-    $('xb_logs_list').innerHTML = rows ? '<div class="rows">' + rows + '</div>' : '';
-    setRes('xb_logs', d.message + ' Download im Tab Dateien bei XboxLogs.');
-  } catch (e) { setRes('xb_logs', 'Fehler: ' + e, 1); }
-}
 
-async function xboxSrc() {
-  setRes('xb_push', 'Lade Quelle...');
-  try {
-    var rs = await fetch('/api/settings');
-    var st = await rs.json();
-    var base = st.romDir || '/storage/emulated/0/Roms';
-    var r = await fetch('/api/fs?path=' + encodeURIComponent(base));
-    var d = await r.json();
-    if (d.error && (!d.entries || !d.entries.length)) return setRes('xb_push', 'ROM-Ordner nicht lesbar: ' + esc(d.error), 1);
-    var opts = '';
-    for (var i = 0; i < (d.entries || []).length; i++) {
-      var e = d.entries[i];
-      opts += '<option value="' + esc((d.path === '/' ? '' : d.path) + '/' + e.name) + '">' + esc(e.name) + (e.dir ? '/' : '') + '</option>';
-    }
-    $('xbox_src').innerHTML = opts || '<option value="">(ROM-Ordner ist leer)</option>';
-    setRes('xb_push', (d.entries || []).length + ' Quellen in ' + esc(d.path.replace('/storage/emulated/0', '')));
-  } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
-}
 
-async function xboxPush() {
-  var src = $('xbox_src').value;
-  var pkg = $('xbox_pkg').value;
-  var dest = $('xbox_dest').value.trim();
-  if (!src || !pkg) return setRes('xb_push', 'Erst Apps und Quelle laden/wählen.', 1);
-  setRes('xb_push', 'Pushe... (bei größeren Ordnern dauert das einen Moment)');
-  try {
-    var r = await fetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest, makePath: $('xbox_makepath').checked, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
-    var d = await r.json();
-    setRes('xb_push', d.error ? 'Fehler: ' + d.error : 'Fertig: ' + d.message, !!d.error);
-  } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
-}
 
-async function xboxInstall() {
-  var src = $('xbox_src').value;
-  if (!src) return setRes('xb_push', 'Erst Quelle laden und Appx wählen.', 1);
-  setRes('xb_push', 'Installiere Appx...');
-  try {
-    var r = await fetch('/api/xbox/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src }) });
-    var d = await r.json();
-    setRes('xb_push', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-  } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
-}
 
-async function xboxScFiles(mode) {
-  setRes('xb_sc', 'Erzeuge SC-Startdateien' + (mode ? ' (Diagnosemodus)' : '') + '...');
-  try {
-    var r = await fetch('/api/scfiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: mode || 'full' }) });
-    var d = await r.json();
-    setRes('xb_sc', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
-    refresh();
-  } catch (e) { setRes('xb_sc', 'Fehler: ' + e, 1); }
-}
 
 async function upLoad() {
   var files = $('up_files').files;
@@ -728,22 +395,6 @@ function hdDl(p, txt) {
 }
 
 // Delegierte Klick-Handler (einmal binden)
-$('xb_list').addEventListener('click', function (ev) {
-  var el = ev.target && ev.target.closest ? ev.target.closest('[data-nav],[data-read]') : null;
-  if (!el) return;
-  if (el.hasAttribute('data-nav')) {
-    var cur = XB.path || '';
-    var nm = el.getAttribute('data-nav');
-    var np = cur === '' ? nm : (cur === '/' ? '/' + nm : cur.replace(/\/+$/, '') + '/' + nm);
-    xboxBrowse(np);
-  } else {
-    xboxReadFile(el.getAttribute('data-read'));
-  }
-});
-$('xb_crumbs').addEventListener('click', function (ev) {
-  var el = ev.target && ev.target.closest ? ev.target.closest('[data-xbc]') : null;
-  if (el) xboxBrowse(el.getAttribute('data-xbc'));
-});
 $('hd_list').addEventListener('click', function (ev) {
   var nav = ev.target && ev.target.closest ? ev.target.closest('[data-hdnav]') : null;
   if (nav) { hdGo(HD.path + '/' + nav.getAttribute('data-hdnav')); return; }
@@ -757,37 +408,8 @@ $('hd_crumbs').addEventListener('click', function (ev) {
   if (el) hdGo(el.getAttribute('data-hdc'));
 });
 
-async function autoloopRefresh() {
-  try {
-    var r = await fetch('/api/autoloop/status');
-    var d = await r.json();
-    if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
-    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'ok' : 'Fehler') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'noch keine Runde';
-    setRes('xb_autoloop', 'Autoloop ' + (d.enabled ? 'AN' : 'AUS') + (d.running ? ' (Runde läuft gerade)' : '') +
-      ' | installiert: v' + esc(d.installedVersion || '?') + ' | ' + lr +
-      (d.retries ? ' | Fehlversuche: ' + d.retries : ''));
-  } catch (e) { setRes('xb_autoloop', 'Statusfehler: ' + e, 1); }
-}
 
-async function autoloopRun() {
-  setRes('xb_autoloop', 'Runde gestartet: ggf. installieren, Spielstart, ' + 'Logs ziehen. Ergebnis per Telegram und hier im Status (Tab wechseln aktualisiert).');
-  try {
-    var r = await fetch('/api/autoloop/run', { method: 'POST' });
-    var d = await r.json();
-    setRes('xb_autoloop', d.error ? ('Fehler: ' + d.error) : (d.message || 'gestartet'), d.error ? 1 : 0);
-  } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
-}
 
-async function autoloopToggle() {
-  try {
-    var r = await fetch('/api/autoloop/status');
-    var d = await r.json();
-    if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
-    var r2 = await fetch('/api/autoloop/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !d.enabled }) });
-    var d2 = await r2.json();
-    setRes('xb_autoloop', 'Autoloop jetzt ' + (d2.enabled ? 'AN - beobachtet die CI-Releases.' : 'AUS - nur noch manuelle Runden.'));
-  } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
-}
 
 refresh();
 loadSettings();

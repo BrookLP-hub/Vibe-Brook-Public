@@ -1,0 +1,47 @@
+# sc-console
+
+Xbox-Konsole für **Severed Chains auf Tiramisu** auf dem Homedroid — bewusst
+getrennt vom Hörbuch-Deployment, weil die SC-Seite ein schnell iterierendes
+Experimentalfeld mit unbeaufsichtigtem Autoloop ist, während die Hörbuch-Seite
+stabil und familietauglich bleiben soll.
+
+## Was drin ist
+
+- **Xbox-Pusher**: Apps listen, Dateien browsen, pushen (ZIP mit Entpacken auf
+  der Konsole), Appx/MSIX installieren (dev.cer automatisch als Multipart-Part),
+  Apps starten/beenden, Prozesse, TV-Screenshot, Dateien lesen/löschen.
+  Spricht mit dem Xbox Device Portal (Dev Mode, https://IP:11443, Basic Auth
+  + CSRF-Token).
+- **SC-Startdateien**: legt `tiramisu_exe.txt` + `tiramisu_args.txt` (full
+  oder `-version`-Diagnose) im ROM-Ordner ab.
+- **Autoloop**: beobachtet die GitHub-Releases des Tiramisu-Forks (CI
+  publiziert jeden grünen Build als Release `v<Version>` mit Tiramisu.msix +
+  dev.cer). Neue Version: Assets laden, per WDP installieren, App starten,
+  Spielstart über Tiramisus eigenen HTTP-Server (Port 9127,
+  `POST /launch/<game>`), warten, Logs ziehen, App beenden,
+  Telegram-Kurzfassung (Fault-Code, TLS-Zeile, Sessions, Reg-Index).
+  Same-Version-Redeploy ist verboten und wird übersprungen; nach 3
+  Fehlversuchen Autostop. Status: `GET /api/autoloop/status`,
+  Runde anstoßen: `POST /api/autoloop/run`, Einstellungen:
+  `POST /api/autoloop/settings` (auch per Web-UI-Karte im Xbox-Tab).
+- **Dateien**: Upload in den ROM-Ordner (mit ROM-Sortierung), Vorschau
+  (letzte 64k) und Download aus XboxLogs/Roms/sc-console.
+
+## Setup (Homedroid-Dashboard)
+
+- Repository: `https://github.com/BrookLP-hub/Vibe-Brook-Public`
+- Startkommando: `node sc-console/server.js`
+- Port: 8191 (oder Env `SC_PORT`)
+- Keine Secrets im Env nötig: Xbox-Zugänge + Telegram-Token/Chat-ID werden
+  im Setup-Tab der Web-UI gesetzt (persistent unter
+  `/storage/emulated/0/sc-console/config.json`).
+
+## Telegram
+
+Der Autoloop **sendet nur** (sendMessage). Der pollende Bot (Magnets, /xbox
+Wake-on-LAN) lebt im Hörbuch-Deployment — derselbe Bot-Token kann für beides
+genutzt werden, senden und getUpdates beißen sich nicht.
+
+## Abhängigkeiten
+
+Keine. Node >= 18.

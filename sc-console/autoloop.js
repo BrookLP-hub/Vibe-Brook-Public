@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+'use strict';
+
+// hoerbuch-debrid/autoloop.js
+// Vollautomatischer Severed-Chains-auf-Tiramisu-Rundencyklus (21.12., Falk):
+//   CI-Release des Tiramisu-Forks beobachten (GitHub-API, oeffentlich, kein
+//   Token noetig) -> Tiramisu.msix + dev.cer laden -> per Xbox-WDP
+//   installieren -> App starten -> Spiel ueber Tiramus eigenen HTTP-Server
+//   (Port 9127, POST /launch/<game>) starten -> warten -> Logs ziehen ->
+//   Kurzfassung per Telegram. Ziel: der Zyklus laeuft ohne Falks Haende.
+// Keine Abhaengigkeiten, Node >= 18.
+
+const fs = require('fs');
+const http = require('http');
+const https = require('https');
+const path = require('path');
+
+function log(msg) { console.log(new Date().toISOString(), '[autoloop]', msg); }
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+function httpJson(url, headers, depth) {
+  depth = depth || 0;
+  return new Promise(function (resolve, reject) {
+    if (depth > 4) return reject(new Error('zu viele Redirects'));
+    const mod = url.indexOf('https:') === 0 ? https : http;
+    const req = mod.get(url, { headers: Object.assign({ 'User-Agent': 'hoerbuch-autoloop' }, headers || {}) }, function (res) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(httpJson(res.headers.location, headers, depth + 1));
+      }
+      let data = '';
+      res.on('data', function (c) { data += c; });
+      res.on('end', function () {
+        if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode + ' von ' + url));
+        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(30000, function () { req.destroy(new Error('Timeout')); });
+  });
+}
+
+function httpDownload(url, outFile, depth) {
+  depth = depth || 0;
+  return new Promise(function (resolve, reject) {
+    if (depth > 4) return reject(new Error('zu viele Redirects'));
+    const mod = url.indexOf('https:') === 0 ? https : http;
+    const req = mod.get(url, { headers: { 'User-Agent': 'hoerbuch-autoloop' } }, function (res) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(httpDownload(res.headers.location, outFile, depth + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const ws = fs.createWriteStream(outFile);
+      res.pipe(ws);
+      ws.on('finish', function () { resolve({ file: outFile, size: fs.statSync(outFile).size }); });
+      ws.on('error', reject);
+    });
+    req.on('error', reject);
+    req.setTimeout(300000, function () { req.destroy(new Error('Timeout im Download')); });
+  });
+}
+
+// POST ohne Body an Tiramisus eigenen HTTP-Server (Port 9127, kein TLS).
+function tiramisuPost(hostIp, port, urlPath) {
+  return new Promise(function (resolve, reject) {
+    const req = http.request({ host: hostIp, port: port || 9127, path: urlPath, method: 'POST', timeout: 15000 }, function (res) {
+      let data = '';
+      res.on('data', function (c) { data += c; });
+      res.on('end', function () { res.statusCode >= 400 ? reject(new Error('HTTP ' + res.statusCode + ' ' + data.slice(0, 120))) : resolve(data); });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function cmpVersion(a, b) {
+  const pa = String(a || '').replace(/^v/, '').split('.').map(Number);
+  const pb = String(b || '').replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+function tailText(file, bytes) {
+  try {
+    const size = fs.statSync(file).size;
+    const fh = fs.openSync(file, 'r');
+    const len = Math.min(size, bytes || 32768);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fh, buf, 0, len, size - len);
+    fs.closeSync(fh);
+    return buf.toString('utf8');
+  } catch (e) { return ''; }
+}
+
+module.exports = function start(ctx) {
+  const persistDir = ctx.persistDir || __dirname;
+  const xbox = ctx.xboxApi;
+  const statePath = path.join(persistDir, 'autoloop.json');
+  const dlDir = path.join(persistDir, 'autoloop-downloads');
+
+  const defaults = {
+    enabled: true,
+    repo: 'BrookLP-hub/Tiramisu',
+    game: 'severedchains',
+    familyFallback: 'Xan.Tiramisu_x81jywntpvgne',
+    runSeconds: 150,
+    bootSeconds: 12,
+    pollMinutes: 5,
+    saveRoot: '/storage/emulated/0/XboxLogs',
+    installedVersion: '',
+    maxRetries: 3
+  };
+
+  function readState() {
+    try { return Object.assign({}, defaults, JSON.parse(fs.readFileSync(statePath, 'utf8'))); }
+    catch (e) { return Object.assign({}, defaults); }
+  }
+  function writeState(s) {
+    try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
+    catch (e) { log('Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
+  }
+
+  function notify(text) {
+    const cfg = ctx.botCfg || {};
+    if (!cfg.token || !cfg.chatId) { log('(kein Telegram) ' + text.replace(/\n/g, ' | ')); return Promise.resolve(); }
+    return fetch('https://api.telegram.org/bot' + cfg.token + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: cfg.chatId, text: text })
+    }).catch(function (err) { log('Telegram fehlgeschlagen: ' + ((err && err.message) || err)); });
+  }
+
+  function xboxCfg() { return ctx.xboxCfg || {}; }
+  function xboxIp() { return String((xboxCfg().host || '').split(':')[0] || ''); }
+
+  async function findTiramisuApp() {
+    const res = await xbox.listApps(xboxCfg());
+    const apps = (res && res.apps) || [];
+    return apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+  }
+
+  // Neuestes Release mit Tiramisu.msix-Asset suchen (Tag-Format v0.2.54.N).
+  async function latestRelease(repo) {
+    const rels = await httpJson('https://api.github.com/repos/' + repo + '/releases?per_page=20');
+    let best = null;
+    for (const r of (rels || [])) {
+      const tag = String(r.tag_name || '');
+      if (tag[0] !== 'v') continue;
+      const assets = (r.assets || []).filter(function (a) { return /\.msix$/i.test(a.name || '') || /\.cer$/i.test(a.name || ''); });
+      if (!assets.some(function (a) { return /\.msix$/i.test(a.name || ''); })) continue;
+      if (!best || cmpVersion(tag, best.tag) > 0) best = { tag: tag, assets: assets };
+    }
+    return best;
+  }
+
+  async function downloadAssets(rel) {
+    fs.mkdirSync(dlDir, { recursive: true });
+    const out = [];
+    for (const a of rel.assets) {
+      const local = path.join(dlDir, rel.tag + '__' + a.name);
+      if (!fs.existsSync(local) || fs.statSync(local).size !== a.size) {
+        log('Lade ' + a.name + ' (' + Math.round((a.size || 0) / 1048576) + ' MiB)...');
+        await httpDownload(a.browser_download_url, local);
+      }
+      out.push(local);
+    }
+    return out;
+  }
+
+  function analyzeLogs(pulled) {
+    const files = (pulled && pulled.files) || [];
+    const crashFile = files.find(function (f) { return f.ok && /tiramisu_startup_crash/i.test(f.name); });
+    const summary = { crashEntries: 0, firstFault: '', tlsLine: '', sessions: 0, lastBoot: '', lastReg: '', guestFaults: 0, hsErr: files.some(function (f) { return /hs_err_pid/i.test(f.name); }), logDir: (pulled && pulled.dir) || '' };
+    if (crashFile) {
+      const t = fs.readFileSync(crashFile.local, 'utf8');
+      summary.crashEntries = (t.match(/FIRST CHANCE EXCEPTION/g) || []).length;
+      const fault = /FIRST CHANCE EXCEPTION: code=(0x[0-9a-f]+) addr=\S+/.exec(t);
+      if (fault) summary.firstFault = fault[1];
+      const tls = /TLS: [^\r\n]*/.exec(t);
+      if (tls) summary.tlsLine = tls[0].trim();
+    }
+    const tlog = files.find(function (f) { return f.ok && /(^|__)tiramisu\.log$/i.test(f.name); });
+    if (tlog) {
+      const tail = tailText(tlog.local, 65536);
+      summary.sessions = (tail.match(/---- tiramisu session ----/g) || []).length;
+      const boots = tail.match(/^tiramisu boot: pkg=[^\r\n]*/gm) || [];
+      summary.lastBoot = boots.length ? boots[boots.length - 1].replace(/^tiramisu boot: pkg=/, '').split('_')[1] || '' : '';
+      const regs = tail.match(/trt: tls block size=\d+ index=\d+/g) || [];
+      summary.lastReg = regs.length ? regs[regs.length - 1] : '';
+      summary.guestFaults = (tail.match(/guest fault/g) || []).length;
+    }
+    return summary;
+  }
+
+  let running = false;
+  async function runRound(reason) {
+    if (running) return { ok: false, error: 'Es laeuft bereits eine Runde' };
+    running = true;
+    const t0 = Date.now();
+    let state = readState();
+    const lines = ['SC-Runde ' + reason + ':'];
+    try {
+      const rel = await latestRelease(state.repo);
+      if (!rel) throw new Error('kein Release mit MSIX im Repo ' + state.repo + ' gefunden');
+      const version = rel.tag.replace(/^v/, '');
+      lines.push('Release: ' + rel.tag);
+      const app = await findTiramisuApp();
+      const pfn = (app && app.fullName) || state.familyFallback;
+      const family = (app && app.familyName) || state.familyFallback;
+      const rid = (app && app.rid) || (family + '!App');
+      // Reale Version auf der Konsole aus dem Paketnamen lesen (z.B.
+      // Xan.Tiramisu_0.2.54.5_x64__...): der Zustand kann veraltet sein,
+      // die Konsole ist die Wahrheit.
+      const consoleVer = (String(pfn).match(/_(\d+\.\d+\.\d+\.\d+)_x64_/) || [])[1] || '';
+
+      let installed = false;
+      const needInstall = cmpVersion(version, state.installedVersion) > 0 ||
+        (consoleVer && cmpVersion(version, consoleVer) > 0);
+      if (needInstall) {
+        const files = await downloadAssets(rel);
+        const msix = files.find(function (f) { return /\.msix$/i.test(f); });
+        const cer = files.filter(function (f) { return /\.cer$/i.test(f); });
+        try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* lief evtl. nicht */ }
+        await sleep(3000);
+        const res = await xbox.installAppx(xboxCfg(), [msix].concat(cer));
+        installed = Boolean(res && res.ok);
+        lines.push('Install: ' + (installed ? 'ok' : 'FEHLGESCHLAGEN - ' + String((res && res.message) || '').slice(0, 160)));
+        if (!installed) throw new Error('Installation fehlgeschlagen: ' + String((res && res.message) || 'unbekannt'));
+        state.installedVersion = version;
+        state.retries = 0;
+        writeState(state);
+      } else {
+        lines.push('Version ' + version + ' bereits installiert (Konsole: ' + (consoleVer || 'unbekannt') + ') - kein Reinstall (Same-Version-Redeploy verboten).');
+      }
+
+      // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
+      await xbox.launchApp(xboxCfg(), rid, family, pfn);
+      lines.push('App gestartet (' + (installed ? 'neu installiert' : 'bereits vorhanden') + ').');
+      let gameStart = '';
+      try {
+        await sleep((state.bootSeconds || 12) * 1000);
+        await tiramisuPost(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
+        gameStart = 'ok';
+        lines.push('Spielstart (' + state.game + ') an Tiramisu-Server gesendet.');
+      } catch (e) {
+        gameStart = 'fehlgeschlagen: ' + ((e && e.message) || e);
+        lines.push('Spielstart FEHLGESCHLAGEN: ' + gameStart);
+      }
+
+      await sleep((state.runSeconds || 150) * 1000);
+
+      let pulled = null;
+      try {
+        pulled = await xbox.pullLogs(xboxCfg(), pfn, state.saveRoot);
+        lines.push('Logs: ' + (pulled && pulled.message));
+      } catch (e) {
+        lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
+      }
+
+      try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* egal */ }
+
+      const a = analyzeLogs(pulled);
+      lines.push('Crash-Log: ' + a.crashEntries + ' Eintraege' + (a.hsErr ? ' + hs_err_pid!' : ''));
+      if (a.firstFault) lines.push('  Fault: ' + a.firstFault);
+      if (a.tlsLine) lines.push('  ' + a.tlsLine);
+      if (a.lastBoot) lines.push('Install auf Konsole: ' + a.lastBoot);
+      if (a.lastReg) lines.push('  ' + a.lastReg);
+      lines.push('tiramisu.log (Ende): ' + a.sessions + ' Session(s), ' + a.guestFaults + ' guest fault(s)');
+      if (a.logDir) lines.push('Logs lokal: ' + a.logDir);
+
+      state.lastRun = { ok: true, at: new Date().toISOString(), version: version, gameStart: gameStart, crashEntries: a.crashEntries, seconds: Math.round((Date.now() - t0) / 1000) };
+      writeState(state);
+      log('Runde fertig: ' + a.crashEntries + ' Crash-Eintraege');
+      return { ok: true, summary: lines.join('\n') };
+    } catch (err) {
+      state = readState();
+      state.retries = (state.retries || 0) + 1;
+      const giveUp = state.retries >= (state.maxRetries || 3);
+      if (giveUp) state.enabled = false;
+      state.lastRun = { ok: false, at: new Date().toISOString(), error: String((err && err.message) || err), retries: state.retries };
+      writeState(state);
+      lines.push('ABGEBROCHEN: ' + String((err && err.message) || err));
+      if (giveUp) lines.push('Autoloop nach ' + state.retries + ' Fehlversuchen deaktiviert (in der Web-UI wieder einschalten).');
+      return { ok: false, error: lines.join('\n'), summary: lines.join('\n') };
+    } finally {
+      running = false;
+    }
+  }
+
+  async function notifyRound(reason, res) {
+    await notify('SC-Runde (' + reason + ')\n' + (res.summary || res.error || ''));
+  }
+
+  async function poll() {
+    for (;;) {
+      const state = readState();
+      await sleep(Math.max(1, state.pollMinutes || 5) * 60000);
+      if (running) continue;
+      if (!state.enabled) continue;
+      if (!xboxCfg().host) continue;
+      try {
+        const rel = await latestRelease(state.repo);
+        if (!rel) continue;
+        const version = rel.tag.replace(/^v/, '');
+        if (cmpVersion(version, state.installedVersion) > 0) {
+          log('Neues Release entdeckt: ' + rel.tag + ' (installiert: v' + state.installedVersion + ')');
+          const res = await runRound('Automatik, ' + rel.tag);
+          await notifyRound('Automatik', res);
+        }
+      } catch (err) {
+        log('Poll/Runde fehlgeschlagen: ' + ((err && err.message) || err));
+      }
+    }
+  }
+
+  log('startet (Status: ' + statePath + ')');
+  setTimeout(function () { poll(); }, 30000);
+
+  return {
+    runRound: runRound,
+    runAndNotify: async function (reason) {
+      const res = await runRound(reason || 'manuell');
+      await notifyRound(reason || 'manuell', res);
+      return res;
+    },
+    status: function () {
+      const s = readState();
+      return {
+        enabled: s.enabled, repo: s.repo, game: s.game, runSeconds: s.runSeconds,
+        pollMinutes: s.pollMinutes, installedVersion: s.installedVersion,
+        running: running, lastRun: s.lastRun || null, retries: s.retries || 0
+      };
+    },
+    setEnabled: function (on) { const s = readState(); s.enabled = Boolean(on); if (s.enabled) s.retries = 0; writeState(s); return this.status(); },
+    setSettings: function (patch) {
+      const s = readState();
+      for (const k of ['game', 'repo', 'runSeconds', 'pollMinutes', 'saveRoot', 'bootSeconds', 'familyFallback']) {
+        if (patch && patch[k] !== undefined) s[k] = patch[k];
+      }
+      writeState(s);
+      return this.status();
+    }
+  };
+};
