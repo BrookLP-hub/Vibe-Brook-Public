@@ -33,7 +33,7 @@ try {
   if (process.env.SC_STRICT === '1') throw err;
 }
 
-const PORT = Number(process.env.SC_PORT || config.port || 8191);
+const PORT = Number(process.env.SC_PORT || process.env.PORT || config.port || 8192);
 
 // Der Autoloop sendet NUR per Telegram (sendMessage) - der pollende Bot
 // lebt im Hoerbuch-Deployment, beides beißt sich nicht.
