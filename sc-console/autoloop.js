@@ -324,6 +324,24 @@ module.exports = function start(ctx) {
       }
       if (!pulledCount(pulled)) lines.push('IMMER NOCH 0 Log-Dateien: Crash-Analyse dieser Runde NICHT BELASTBAR.');
 
+      // .246: tiramisu.log ist Multi-Session-append (>4 MB) - der Agent
+      // kann vom Homedroid-Connector nur die ERSTEN 256k lesen; das
+      // Dateiende mit den tlsfix-/tlsdbg-/Registrierungszeilen der
+      // aktuellen Session (Fix-42-TLS-Forensik) waere sonst unerreichbar.
+      // Deshalb: letzte 256k zeilen-aligniert als eigene Datei sichern.
+      const tlogLocal = pulled && pulled.files && pulled.files.find(function (f) { return f.ok && f.name === 'tiramisu.log'; });
+      if (tlogLocal && pulled.dir) {
+        try {
+          const t = tailText(tlogLocal.local, 262144);
+          const nl = t.indexOf('\n');
+          fs.writeFileSync(path.join(pulled.dir, 'tiramisu.log.tail.txt'), nl >= 0 ? t.slice(nl + 1) : t);
+          lines.push('tiramisu.log-Ende (letzte 256k, Agent-lesbar) gesichert: tiramisu.log.tail.txt');
+          log('tiramisu.log-Tail gesichert: ' + path.join(pulled.dir, 'tiramisu.log.tail.txt'));
+        } catch (e) {
+          lines.push('WARNUNG: tiramisu.log-Tail nicht gesicherbar: ' + String((e && e.message) || e));
+        }
+      }
+
       const a = analyzeLogs(pulled);
       lines.push('Crash-Log: ' + a.crashEntries + ' Eintraege' + (a.hsErr ? ' + hs_err_pid!' : ''));
       if (a.firstFault) lines.push('  Fault: ' + a.firstFault);
