@@ -422,7 +422,27 @@ module.exports = function start(ctx) {
   log('startet (Status: ' + statePath + ')');
   setTimeout(function () { poll(); }, 30000);
 
-  return {
+  // .255 FIX 52b: Einmal-Runde nach dem Fix-52-Redeploy (die .249er-Args
+  // verschluckten -Xlog als Classpath-WERT - die erste Runde mit korrekten
+  // Args soll sofort laufen, nicht erst beim naechsten Release). Laeuft
+  // GENAU EINMAL: oneShot52bDone persistiert im State-File, Selbst-
+  // disarmierung. Der Poll-Loop bleibt unangetastet (5-min-Cycle).
+  setTimeout(function () {
+    try {
+      const s = readState();
+      if (s && !s.oneShot52bDone) {
+        s.oneShot52bDone = true;
+        writeState(s);
+        api.runAndNotify('Fix-52-Args korrigiert, Einmal-Runde').catch(function (e) {
+          log('Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
+        });
+      }
+    } catch (e2) {
+      log('Einmal-Runde-Trigger fehlgeschlagen: ' + ((e2 && e2.message) || e2));
+    }
+  }, 45000);
+
+  const api = {
     runRound: runRound,
     runAndNotify: async function (reason) {
       const res = await runRound(reason || 'manuell');
@@ -447,4 +467,5 @@ module.exports = function start(ctx) {
       return this.status();
     }
   };
+  return api;
 };
