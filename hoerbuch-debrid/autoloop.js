@@ -111,7 +111,7 @@ module.exports = function start(ctx) {
     bootSeconds: 12,
     pollMinutes: 5,
     saveRoot: '/storage/emulated/0/XboxLogs',
-    installedVersion: '0.2.54.6',
+    installedVersion: '',
     maxRetries: 3
   };
 
@@ -211,9 +211,15 @@ module.exports = function start(ctx) {
       const pfn = (app && app.fullName) || state.familyFallback;
       const family = (app && app.familyName) || state.familyFallback;
       const rid = (app && app.rid) || (family + '!App');
+      // Reale Version auf der Konsole aus dem Paketnamen lesen (z.B.
+      // Xan.Tiramisu_0.2.54.5_x64__...): der Zustand kann veraltet sein,
+      // die Konsole ist die Wahrheit.
+      const consoleVer = (String(pfn).match(/_(\d+\.\d+\.\d+\.\d+)_x64_/) || [])[1] || '';
 
       let installed = false;
-      if (cmpVersion(version, state.installedVersion) > 0) {
+      const needInstall = cmpVersion(version, state.installedVersion) > 0 ||
+        (consoleVer && cmpVersion(version, consoleVer) > 0);
+      if (needInstall) {
         const files = await downloadAssets(rel);
         const msix = files.find(function (f) { return /\.msix$/i.test(f); });
         const cer = files.filter(function (f) { return /\.cer$/i.test(f); });
@@ -227,7 +233,7 @@ module.exports = function start(ctx) {
         state.retries = 0;
         writeState(state);
       } else {
-        lines.push('Version ' + version + ' bereits installiert - kein Reinstall (Same-Version-Redeploy verboten).');
+        lines.push('Version ' + version + ' bereits installiert (Konsole: ' + (consoleVer || 'unbekannt') + ') - kein Reinstall (Same-Version-Redeploy verboten).');
       }
 
       // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
