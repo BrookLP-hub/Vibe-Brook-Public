@@ -547,8 +547,17 @@ async function readFileFull(cfg, folder, pfn, sub, fileName) {
 
 // Logs von der Xbox auf den Homedroid ziehen (Tiramisu/SC-Diagnose).
 async function pullLogs(cfg, pfn, saveRoot) {
+  // .256 FIX 53: Der CRT-VFS-Schatten hat ein UEBERGEORDNETES Verzeichnis:
+  // Gast-Schreibzugriffe auf Z:\<datei> landen als drive_c/_z_write/<datei> auf
+  // dem Host. Das -Xlog der Fix-52-Args schreibt nach Z:/jvm.log =>
+  // drive_c/_z_write/jvm.log. Bis .255 scannte der Pull nur
+  // _z_write/jdk25/bin - das Beweisfile lief der 18:07-Runde durch. Diese
+  // erreichte die Classlib-Init (zip.dll-Bind im tiramisu.log) - laut
+  // hotspot threads.cpp:490 laeuft LogConfiguration::initialize VOR
+  // Arguments::parse, das File-Open MUSS also erfolgreich gewesen sein.
   const scanDirs = [
     { sub: '' },
+    { sub: 'drive_c/_z_write' },
     { sub: 'drive_c/_z_write/jdk25/bin' },
     { sub: 'games/severedchains' }
   ];
