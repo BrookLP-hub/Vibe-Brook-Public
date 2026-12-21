@@ -305,7 +305,7 @@ module.exports = function start(ctx) {
         const rel = await latestRelease(state.repo);
         if (!rel) continue;
         const version = rel.tag.replace(/^v/, '');
-        if (cmpVersion(version, state.installedVersion) > 0) {
+        if (!state.installedVersion || cmpVersion(version, state.installedVersion) > 0) {
           log('Neues Release entdeckt: ' + rel.tag + ' (installiert: v' + state.installedVersion + ')');
           const res = await runRound('Automatik, ' + rel.tag);
           await notifyRound('Automatik', res);
