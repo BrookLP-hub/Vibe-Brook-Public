@@ -412,7 +412,54 @@ module.exports = function start(ctx) {
           lines.push('tiramisu.log-Ende (letzte 256k, Agent-lesbar) gesichert: tiramisu.log.tail.txt');
           log('tiramisu.log-Tail gesichert: ' + path.join(pulled.dir, 'tiramisu.log.tail.txt'));
         } catch (e) {
-          lines.push('WARNUNG: tiramisu.log-Tail nicht gesicherbar: ' + String((e && e.message) || e));
+          lines.push('WARNUNG: tiramisu.log-Tail nicht sicherbar: ' + String((e && e.message) || e));
+        }
+      }
+
+      // .265 FIX 53f: MARKER-DIGEST aus dem VOLLSTÄNDIGEN tiramisu.log.
+      // Der 256k-Tail verliert bei Sessions >1MB die wichtigsten Zeilen
+      // an den Fensterstart-Scroll (die .25-Runde: die 660-Zeichen-
+      // GetCommandLineW-Vorschau mit dem -Xlog-Beweis lag AUSSERHALB).
+      // Der Pull lädt das Log aber KOMPLETT - hier werden die diagno-
+      // stisch entscheidenden Zeilen per Regex herausgezogen und als
+      // kleine, immer lesbare Datei gesichert. Pro Muster begrenzt.
+      if (tlogLocal && pulled.dir) {
+        try {
+          const fullLog = fs.readFileSync(tlogLocal.local, 'utf8');
+          const allLines = fullLog.split(/\r?\n/);
+          const markerSets = [
+            ['commandline', /strtrace: GetCommandLineW/, 6],
+            ['xlog-args', /-Xlog/, 6],
+            ['guest-stdio', /guest stdio:/, 6],
+            ['pre-burn', /pre-burn/, 8],
+            ['foreign-flip', /tlsflip: FOREIGN|tlsfix: FOREIGN/, 12],
+            ['bridge-enter-flip', /FOREIGN array at bridge enter/, 8],
+            ['repair', /repair#|re-pointed/, 8],
+            ['dbghelp', /dbghelp:/, 4],
+            ['real-exit', /real-exit: (kernel32|ntdll|ucrtbase)/, 6],
+            ['exit-code', /exit code|ExitProcess\(/, 6],
+            ['launch', /trt: (opening|launching) executable/, 4],
+            ['autopilot', /autopilot status/, 4],
+            ['profile-keys', /profile: \d+ keys applied/, 2],
+            ['java-stderr', /Exception in thread|Error occurred during initialization|UnsatisfiedLink|ClassNot/, 10],
+            ['jvmlog-writes', /jvm\.log/, 6]
+          ];
+          let digest = '# tiramisu.log marker digest (' + new Date().toISOString() + ')\n';
+          for (const ms of markerSets) {
+            const found = [];
+            for (const l of allLines) {
+              if (ms[1].test(l)) {
+                found.push(l.length > 900 ? l.slice(0, 900) : l);
+                if (found.length >= ms[2]) break;
+              }
+            }
+            digest += '\n## ' + ms[0] + ' (' + found.length + ')\n' + (found.length ? found.join('\n') : '(keine Treffer)') + '\n';
+          }
+          fs.writeFileSync(path.join(pulled.dir, 'tiramisu.log.markers.txt'), digest);
+          lines.push('Marker-Digest gesichert: tiramisu.log.markers.txt (' + digest.length + ' Bytes)');
+          log('Marker-Digest gesichert: ' + path.join(pulled.dir, 'tiramisu.log.markers.txt'));
+        } catch (e) {
+          lines.push('WARNUNG: Marker-Digest nicht sicherbar: ' + String((e && e.message) || e));
         }
       }
 
