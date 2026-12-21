@@ -8,7 +8,7 @@
 // Hier laeuft: Xbox-Pusher (WDP: install/launch/logs/browse/screenshot),
 // SC-Startdateien, Autoloop (CI-Release beobachten, Runde fahren,
 // Telegram-Kurzfassung) und Datei-Download/Vorschau fuer Logs und ROMs.
-// Keine Abhaengigkeiten, Node >= 18. Port: SC_PORT || config.port || 8191.
+// Keine Abhaengigkeiten, Node >= 18. Port: SC_PORT || config.port || 8192.
 
 const http = require('http');
 const fs = require('fs');

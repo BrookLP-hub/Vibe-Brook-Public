@@ -31,7 +31,7 @@ stabil und familietauglich bleiben soll.
 
 - Repository: `https://github.com/BrookLP-hub/Vibe-Brook-Public`
 - Startkommando: `node sc-console/server.js`
-- Port: 8191 (oder Env `SC_PORT`)
+- Port: 8192 (oder Env `SC_PORT`)
 - Keine Secrets im Env nötig: Xbox-Zugänge + Telegram-Token/Chat-ID werden
   im Setup-Tab der Web-UI gesetzt (persistent unter
   `/storage/emulated/0/sc-console/config.json`).
