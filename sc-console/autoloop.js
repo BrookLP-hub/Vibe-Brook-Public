@@ -172,7 +172,12 @@ module.exports = function start(ctx) {
 
   function analyzeLogs(pulled) {
     const files = (pulled && pulled.files) || [];
-    const crashFile = files.find(function (f) { return f.ok && /tiramisu_startup_crash/i.test(f.name); });
+    // .248: prefer the HOST VEH's root crash file (tiramisu_startup_crash.log)
+    // over the guest-side drive_c copy - the guest reporter may not run in a
+    // session, leaving a STALE file whose numbers mislead the Telegram summary
+    // (.12 round reported the .10 fault address).
+    const crashFile = files.find(function (f) { return f.ok && f.name === 'tiramisu_startup_crash.log'; })
+      || files.find(function (f) { return f.ok && /tiramisu_startup_crash/i.test(f.name); });
     const summary = { crashEntries: 0, firstFault: '', tlsLine: '', sessions: 0, lastBoot: '', lastReg: '', guestFaults: 0, hsErr: files.some(function (f) { return /hs_err_pid/i.test(f.name); }), logDir: (pulled && pulled.dir) || '' };
     if (crashFile) {
       const t = fs.readFileSync(crashFile.local, 'utf8');
