@@ -75,6 +75,22 @@ function tiramisuPost(hostIp, port, urlPath) {
   });
 }
 
+// .264 POLL-START: 1s-GET-Poll auf das App-Portal. JEDE HTTP-Antwort
+// (auch 404) beweist, dass der webxfer lauscht und die App wach ist -
+// das ist der Moment fuer den Spielstart-POST, bevor der Xbox-
+// Hintergrund die App ohne laufendes Spiel suspendiert.
+function tiramisuPoll(hostIp, port, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    const req = http.request({ host: hostIp, port: port || 9127, path: '/', method: 'GET', timeout: timeoutMs || 1200 }, function (res) {
+      res.resume();
+      res.on('end', function () { resolve(true); });
+      res.on('error', function (e) { reject(e); });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 function cmpVersion(a, b) {
   const pa = String(a || '').replace(/^v/, '').split('.').map(Number);
   const pb = String(b || '').replace(/^v/, '').split('.').map(Number);
@@ -296,22 +312,33 @@ module.exports = function start(ctx) {
       await xbox.launchApp(xboxCfg(), rid, family, pfn);
       lines.push('App gestartet (' + (installed ? 'neu installiert' : 'bereits vorhanden') + ').');
       let gameStart = '';
-      // .263 RETRY-START: der Spielstart-POST traf nach FRISCHER INSTALLATION
-      // ein App-Portal, das noch nicht lauscht (.23-Runde 21:49 UTC:
-      // 'connect ETIMEDOUT 192.168.1.104:9127' => NULL Gast-Session, die
-      // ganze Runde ohne Daten). Das bootSeconds-Sleep reicht nach Updates
-      // nicht immer - der App-Server braucht je nach Erst-Init laenger.
-      // Bis zu 6 Versuche, 15s Abstand; ein HTTP-Status-Fehler ist ein
-      // echtes Ergebnis (der Server antwortet ja) und wird NICHT erneut
-      // gestartet - nur Verbindungsfehler (ETIMEDOUT/ECONNREFUSED/Timeout)
-      // sind Timing und werden wiederholt.
-      for (let attempt = 1; attempt <= 6 && gameStart !== 'ok'; attempt++) {
+      // .264 POLL-START: die .23-Runden (21:49 + 22:00 UTC) bewiesen die
+      // Mechanik: die App bootet in ~3-5s komplett (webxfer lauscht auf
+      // 9127, volle Shelf-/D3D-/Audio-Initialisierung im Log), aber OHNE
+      // laufendes Spiel suspendiert der Xbox-Hintergrund die App nach
+      // ~10s. Der alte 12s-Sleep + 15s-Retry-Abstand POSTETE immer in die
+      // bereits SUSPENDIERTE App (6x connect ETIMEDOUT, Runde ohne Gast).
+      // Neu: das Portal per 1s-GET-Poll erwarten (max 25s) und SOFORT
+      // posten, sobald es antwortet - im Wachfenster. Schlaegt der POST
+      // an der Verbindung fehl, wird die App per WDP re-gestartet (Resume
+      // der suspendierten Instanz = neues Wachfenster) und erneut gepollt
+      // (bis 4 Versuche). HTTP-Status-Fehler bleiben echte Ergebnisse
+      // ohne Retry (kein Doppel-Launch) - das Portal antwortet dann ja.
+      for (let attempt = 1; attempt <= 4 && gameStart !== 'ok'; attempt++) {
         try {
-          if (attempt === 1) {
-            await sleep((state.bootSeconds || 12) * 1000);
-          } else {
-            await sleep(15000);
+          if (attempt > 1) {
+            await xbox.launchApp(xboxCfg(), rid, family, pfn);
+            lines.push('Spielstart Versuch ' + attempt + '/4: App re-gestartet (suspendierte Instanz aufgeweckt).');
           }
+          let portalUp = false;
+          for (let poll = 0; poll < 25 && !portalUp; poll++) {
+            if (poll > 0) await sleep(1000);
+            try {
+              await tiramisuPoll(xboxIp(), 9127);
+              portalUp = true;
+            } catch (e2) { /* App noch nicht wach - weiterpollen */ }
+          }
+          if (!portalUp) throw new Error('Portal 9127 antwortet nicht (App suspendiert oder tot)');
           await tiramisuPost(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
           gameStart = 'ok';
           lines.push('Spielstart (' + state.game + ') an Tiramisu-Server gesendet.');
@@ -323,7 +350,7 @@ module.exports = function start(ctx) {
             break;
           }
           gameStart = 'fehlgeschlagen: ' + msg;
-          lines.push('Spielstart Versuch ' + attempt + '/6 fehlgeschlagen (' + msg.slice(0, 130) + ') - ' + (attempt < 6 ? 'warte 15s' : 'gebe auf'));
+          lines.push('Spielstart Versuch ' + attempt + '/4 fehlgeschlagen (' + msg.slice(0, 130) + ')');
         }
       }
       if (gameStart !== 'ok' && lines[lines.length - 1].indexOf('Spielstart FEHLGESCHLAGEN') < 0) {
