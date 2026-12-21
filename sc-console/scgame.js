@@ -22,7 +22,17 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // in jvm.log (die JVM schreibt ihr UL-File selbst, ungepuffert, kein
 // Host-CRT-Kontakt - der .263-freopen-Ansatz im Tiramisu wurde revertiert,
 // er fastfailte den Launch-Worker).
-const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm.log';
+// .264 FIX 53e: jvm.log war in JEDER Runde 0 Bytes - NICHT wegen der
+// Tag-Auswahl, sondern wegen des Pfades: HotSpots UL-File-Output oeffnet
+// via os::fopen (logFileOutput.cpp:243) = die ECHTE CRT des Prozesses,
+// und der echte OS-Kernel kennt das VFS-Laufwerk Z: NICHT. Der Open
+// schlug still fehl, die Fehlermeldung ging ins nichtexistente stderr
+// ("Error opening log file"). Der Gast teilt die echte CRT - also
+// bekommt sie einen ECHTEN, AppContainer-schreibbaren Pfad direkt ins
+// vom Log-Pull gescannte Schatten-Verzeichnis. 'exceptions=info' loggt
+// JEDE geworfene Exception MIT Stacktrace (inklusive der ungefangenen
+// 'Exception in thread main', auf die die .22/.24-Sessions zusteuern).
+const xlogArgs = '-Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
