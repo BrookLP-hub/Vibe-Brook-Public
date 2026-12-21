@@ -130,7 +130,7 @@ module.exports = function start(ctx) {
     return fetch('https://api.telegram.org/bot' + cfg.token + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: cfg.chatId, text: text })
-    }).catch(function (err) { log('Telegram fehlgeschlagen: ' + ((err && err.message) || err)); });
+    }).then(function () { log('Telegram-Kurzfassung gesendet.'); }).catch(function (err) { log('Telegram fehlgeschlagen: ' + ((err && err.message) || err)); });
   }
 
   function xboxCfg() { return ctx.xboxCfg || {}; }
@@ -267,6 +267,12 @@ module.exports = function start(ctx) {
 
       await sleep((state.runSeconds || 150) * 1000);
 
+      // App VOR dem Pull beenden: die laufende App haelt tiramisu.log offen,
+      // die WDP-Leseprozesse liefern sonst leere Ergebnisse (21.12.(10),
+      // die 05:10-Runde zog 0 Dateien obwohl der JVM 150s lebte).
+      try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* egal */ }
+      await sleep(2000);
+
       let pulled = null;
       try {
         pulled = await xbox.pullLogs(xboxCfg(), pfn, state.saveRoot);
@@ -274,8 +280,6 @@ module.exports = function start(ctx) {
       } catch (e) {
         lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
       }
-
-      try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* egal */ }
 
       const a = analyzeLogs(pulled);
       lines.push('Crash-Log: ' + a.crashEntries + ' Eintraege' + (a.hsErr ? ' + hs_err_pid!' : ''));
