@@ -32,7 +32,27 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // vom Log-Pull gescannte Schatten-Verzeichnis. 'exceptions=info' loggt
 // JEDE geworfene Exception MIT Stacktrace (inklusive der ungefangenen
 // 'Exception in thread main', auf die die .22/.24-Sessions zusteuern).
-const xlogArgs = '-Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm.log';
+// .266 FIX 53g: jvm.log blieb AUCH mit dem 53e-Q:-Pfad 0 Bytes - die
+// .265-Runde bewies per 660-Zeichen-Kommandozeilen-Preview, dass -Xlog die
+// JVM erreicht. Code-Beweis statt Hypothese: Der Gast bindet die CRT, und
+// der PE-Loader biegt per .236-CRT/VFS-Bridge (pe_loader.cpp, trt_crt_
+// vfs_override in bridge_msvcrt.cpp) die CRT-Datei-Familie (fopen/_wfopen/
+// fwrite/fflush/_fileno) auf VFS-Implementationen um - os::fopen des JVM
+// laeuft ALSO durch die VFS-Aufloesung, NICHT durch die blinde echte CRT
+// (die Fix-53e-Praemisse war falsch). trt_vfs_resolve_utf16_rw liefert fuer
+// NICHT GEMOUNTETE Laufwerke -1 (vfs.cpp:1020) - Q: ist nicht gemountet,
+// der Open schlaegt STILL fehl, die UL-Fehlermeldung geht ins unsichtbare
+// stderr. Z: IST gemountet, Schreibpfade mappen in den Pull-Bucket
+// drive_c/_z_write (vfs.cpp:1056), den der Log-Pull komplett einsammelt.
+// Deshalb jetzt: Z:-Pfad mit NEUTRALEM Namen (keine Kollision mit dem
+// 0-Byte-Rest von jvm.log, dessen Erzeuger unklar ist) plus als Zweitprobe
+// der Q:-Pfad nach jvm-real.log - falls irgendein Pfad doch die echte CRT
+// erreicht, faengt ihn die Datei; schlaegt er fehl, ist es harmlos.
+// exceptions=info loggt laut exceptions.cpp:151 JEDE geworfene Exception
+// mit Klasse, Message und Wurfstelle (UL-File-Output: Append-Modus, Sync-
+// Pfad mit fflush JE Zeile, logFileOutput.cpp:280) - inklusive der
+// ungefangenen, auf die die Sessions zusteuern.
+const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log -Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm-real.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
