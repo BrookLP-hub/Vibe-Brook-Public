@@ -442,18 +442,25 @@ module.exports = function start(ctx) {
             ['autopilot', /autopilot status/, 4],
             ['profile-keys', /profile: \d+ keys applied/, 2],
             ['java-stderr', /Exception in thread|Error occurred during initialization|UnsatisfiedLink|ClassNot/, 10],
-            ['jvmlog-writes', /jvm\.log/, 6]
+            ['jvmlog-writes', /jvm\.log/, 6],
+            // .269 FIX 53h: Beweis-Pattern fuer die printf-Bridge (Fix 62/62b)
+            // und die UL-Dateien selbst.
+            ['crt-printf-route', /crt: vfprintf|crt: fprintf on bridge/, 6],
+            ['stdio-common-binds', /__stdio_common_vfprintf/, 8],
+            ['jvm-ul-files', /jvm-exceptions|jvm-real/, 8]
           ];
           let digest = '# tiramisu.log marker digest (' + new Date().toISOString() + ')\n';
+          // .269 FIX 53h: LAST-N statt FIRST-N - tiramisu.log ist Multi-Session-
+          // append, die ERSTEN Treffer stammen aus ALTEN Sessions (23:48-Runde:
+          // launch-Section zeigte .21er-Pfade). Die LETZTEN N Treffer pro Muster
+          // sind die aktuelle Session; Gesamttrefferzahl mitprotokolliert.
           for (const ms of markerSets) {
             const found = [];
             for (const l of allLines) {
-              if (ms[1].test(l)) {
-                found.push(l.length > 900 ? l.slice(0, 900) : l);
-                if (found.length >= ms[2]) break;
-              }
+              if (ms[1].test(l)) found.push(l.length > 900 ? l.slice(0, 900) : l);
             }
-            digest += '\n## ' + ms[0] + ' (' + found.length + ')\n' + (found.length ? found.join('\n') : '(keine Treffer)') + '\n';
+            const shown = found.slice(-ms[2]);
+            digest += '\n## ' + ms[0] + ' (' + shown.length + ' von ' + found.length + ')\n' + (shown.length ? shown.join('\n') : '(keine Treffer)') + '\n';
           }
           fs.writeFileSync(path.join(pulled.dir, 'tiramisu.log.markers.txt'), digest);
           lines.push('Marker-Digest gesichert: tiramisu.log.markers.txt (' + digest.length + ' Bytes)');
