@@ -296,13 +296,37 @@ module.exports = function start(ctx) {
       await xbox.launchApp(xboxCfg(), rid, family, pfn);
       lines.push('App gestartet (' + (installed ? 'neu installiert' : 'bereits vorhanden') + ').');
       let gameStart = '';
-      try {
-        await sleep((state.bootSeconds || 12) * 1000);
-        await tiramisuPost(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
-        gameStart = 'ok';
-        lines.push('Spielstart (' + state.game + ') an Tiramisu-Server gesendet.');
-      } catch (e) {
-        gameStart = 'fehlgeschlagen: ' + ((e && e.message) || e);
+      // .263 RETRY-START: der Spielstart-POST traf nach FRISCHER INSTALLATION
+      // ein App-Portal, das noch nicht lauscht (.23-Runde 21:49 UTC:
+      // 'connect ETIMEDOUT 192.168.1.104:9127' => NULL Gast-Session, die
+      // ganze Runde ohne Daten). Das bootSeconds-Sleep reicht nach Updates
+      // nicht immer - der App-Server braucht je nach Erst-Init laenger.
+      // Bis zu 6 Versuche, 15s Abstand; ein HTTP-Status-Fehler ist ein
+      // echtes Ergebnis (der Server antwortet ja) und wird NICHT erneut
+      // gestartet - nur Verbindungsfehler (ETIMEDOUT/ECONNREFUSED/Timeout)
+      // sind Timing und werden wiederholt.
+      for (let attempt = 1; attempt <= 6 && gameStart !== 'ok'; attempt++) {
+        try {
+          if (attempt === 1) {
+            await sleep((state.bootSeconds || 12) * 1000);
+          } else {
+            await sleep(15000);
+          }
+          await tiramisuPost(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
+          gameStart = 'ok';
+          lines.push('Spielstart (' + state.game + ') an Tiramisu-Server gesendet.');
+        } catch (e) {
+          const msg = String((e && e.message) || e);
+          if (/^HTTP /.test(msg)) {
+            gameStart = 'fehlgeschlagen: ' + msg;
+            lines.push('Spielstart FEHLGESCHLAGEN: ' + gameStart);
+            break;
+          }
+          gameStart = 'fehlgeschlagen: ' + msg;
+          lines.push('Spielstart Versuch ' + attempt + '/6 fehlgeschlagen (' + msg.slice(0, 130) + ') - ' + (attempt < 6 ? 'warte 15s' : 'gebe auf'));
+        }
+      }
+      if (gameStart !== 'ok' && lines[lines.length - 1].indexOf('Spielstart FEHLGESCHLAGEN') < 0) {
         lines.push('Spielstart FEHLGESCHLAGEN: ' + gameStart);
       }
 
