@@ -382,12 +382,22 @@ async function installAppx(cfg, filePaths) {
   });
   log('Appx-Upload abgeschlossen: ' + list.map(function (p) { return path.basename(p); }).join(', '));
   let state = null;
-  for (let i = 0; i < 20; i++) {
+  // .243: Die WDP meldet den Installationsstatus die ersten Sekunden oft
+  // noch als leeres {} - "undefined" darf NICHT sofort abbrechen, sondern
+  // wird bis zu 10x toleriert (30 s), overall max. 40x pollen (2 min).
+  let undefStreak = 0;
+  for (let i = 0; i < 40; i++) {
     await new Promise(function (resolve) { setTimeout(resolve, 3000); });
     try { state = await installState(cfg); } catch (e) { break; }
     const sc = (state && (state.Code !== undefined ? state.Code : state.code));
     log('Install-State: ' + JSON.stringify(state).slice(0, 160));
-    if (sc === 0 || sc === 80 || (typeof sc === 'number' && sc < 0) || sc === undefined) break;
+    if (sc === undefined) {
+      undefStreak += 1;
+      if (undefStreak >= 10) break;
+      continue;
+    }
+    undefStreak = 0;
+    if (sc === 0 || sc === 80 || (typeof sc === 'number' && sc < 0)) break;
   }
   const sc = (state && (state.Code !== undefined ? state.Code : state.code));
   if (sc === 0) return { ok: true, message: main + ' installiert (State Code 0)' };
