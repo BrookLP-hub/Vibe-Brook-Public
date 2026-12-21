@@ -559,10 +559,11 @@ async function pullLogs(cfg, pfn, saveRoot) {
   for (const d of scanDirs) {
     try {
       const lst = await listFiles(cfg, 'LocalAppData', pfn, d.sub);
-      const arr = Array.isArray(lst) ? lst : ((lst && (lst.files || lst.Entries)) || []);
+      const arr = Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
       for (const e of arr) {
         const nm = String((e && (e.name || e.Name || e.FileName)) || '');
-        const isFile = !e || e.type === undefined || Number(e.type) === 32;
+        const t = (e && (e.type !== undefined ? e.type : e.Type));
+        const isFile = !e || t === undefined || Number(t) === 32;
         if (!nm || !isFile) continue;
         if (/\.log$/i.test(nm) || /^hs_err_pid/i.test(nm) || /^jvm-diag/i.test(nm)) {
           if (!wanted.some(function (w) { return w.sub === d.sub && w.name === nm; })) {
@@ -570,7 +571,7 @@ async function pullLogs(cfg, pfn, saveRoot) {
           }
         }
       }
-    } catch (e) { /* Verzeichnis fehlt: normal */ }
+    } catch (e) { log('Pull: Browse fehlgeschlagen (' + (d.sub || '/LocalState') + '): ' + String((e && e.message) || e).slice(0, 180)); }
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   let outDir = path.join(saveRoot || '/storage/emulated/0/XboxLogs', stamp);
@@ -590,10 +591,11 @@ async function pullLogs(cfg, pfn, saveRoot) {
       log('Log gesichert: ' + w.name + ' -> ' + local);
     } catch (e) {
       files.push({ name: w.name, sub: w.sub || 'LocalState', error: String((e && e.message) || e), ok: false });
+      log('Pull: ' + w.name + ' FEHLGESCHLAGEN: ' + String((e && e.message) || e).slice(0, 180));
     }
   }
   const okCount = files.filter(function (f) { return f.ok; }).length;
-  return { ok: okCount > 0, dir: outDir, files: files, message: okCount + ' Log-Datei(en) gesichert in ' + outDir };
+  return { ok: okCount > 0, dir: outDir, files: files, message: (okCount ? okCount + ' Log-Datei(en) gesichert in ' : 'KEINE Log-Dateien gesichert (alle Leseversuche fehlgeschlagen), Ordner ') + outDir };
 }
 
 module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };

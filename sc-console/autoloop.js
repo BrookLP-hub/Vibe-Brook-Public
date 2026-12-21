@@ -208,7 +208,7 @@ module.exports = function start(ctx) {
       const version = rel.tag.replace(/^v/, '');
       lines.push('Release: ' + rel.tag);
       const app = await findTiramisuApp();
-      const pfn = (app && app.fullName) || state.familyFallback;
+      let pfn = (app && app.fullName) || state.familyFallback;
       const family = (app && app.familyName) || state.familyFallback;
       const rid = (app && app.rid) || (family + '!App');
       // Reale Version auf der Konsole aus dem Paketnamen lesen (z.B.
@@ -251,6 +251,24 @@ module.exports = function start(ctx) {
         lines.push('Version ' + version + ' bereits installiert (Konsole: ' + (consoleVer || 'unbekannt') + ') - kein Reinstall (Same-Version-Redeploy verboten).');
       }
 
+      // .245: Ein Upgrade aendert den Paket-Vollnamen (Version ist Teil
+      // des Namens). Kill und Log-Pull brauchen den AKTUELLEN Namen - mit
+      // dem toten Alt-Namen liefen bei der 05:47-Runde App-Stopp und Pull
+      // still ins Leere (0 Dateien, '0 Crash-Eintraege' war ungueltig).
+      const appNow = await findTiramisuApp();
+      if (appNow && appNow.fullName) {
+        if (appNow.fullName !== pfn) {
+          pfn = appNow.fullName;
+          lines.push('Ziel-Paket nach Install aktualisiert: ' + pfn);
+          log('Paket-Vollname aktualisiert: ' + pfn);
+        } else {
+          log('Paket-Vollname bestaetigt: ' + pfn);
+        }
+      } else {
+        lines.push('WARNUNG: Tiramisu-Paket nicht in der App-Liste gefunden, nutze ' + pfn);
+        log('findTiramisuApp ohne Treffer, pfn bleibt ' + pfn);
+      }
+
       // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
       await xbox.launchApp(xboxCfg(), rid, family, pfn);
       lines.push('App gestartet (' + (installed ? 'neu installiert' : 'bereits vorhanden') + ').');
@@ -270,8 +288,15 @@ module.exports = function start(ctx) {
       // App VOR dem Pull beenden: die laufende App haelt tiramisu.log offen,
       // die WDP-Leseprozesse liefern sonst leere Ergebnisse (21.12.(10),
       // die 05:10-Runde zog 0 Dateien obwohl der JVM 150s lebte).
-      try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* egal */ }
-      await sleep(2000);
+      try {
+        await xbox.killApp(xboxCfg(), pfn);
+        lines.push('App vor dem Pull beendet.');
+      } catch (e) {
+        const killMsg = String((e && e.message) || e).slice(0, 160);
+        lines.push('WARNUNG: App-Stopp fehlgeschlagen: ' + killMsg);
+        log('killApp fehlgeschlagen: ' + killMsg);
+      }
+      await sleep(5000);
 
       let pulled = null;
       try {
@@ -280,6 +305,24 @@ module.exports = function start(ctx) {
       } catch (e) {
         lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
       }
+      const pulledCount = function (p) { return (p && p.files) ? p.files.filter(function (f) { return f.ok; }).length : 0; };
+      if (!pulledCount(pulled)) {
+        // .245: 0 Dateien = Crash-Statistik UNGUELTIG (05:13- und 05:47-
+        // Runde meldeten faelschlich '0 Crash-Eintraege'). Zweiter Versuch
+        // nach 10 s mit frisch aufgeloestem Paket-Vollnamen.
+        lines.push('WARNUNG: 0 Log-Dateien gezogen - Crash-Statistik UNGUELTIG, 2. Versuch...');
+        log('Log-Pull leer, Wiederholung in 10 s');
+        await sleep(10000);
+        const appRetry = await findTiramisuApp();
+        if (appRetry && appRetry.fullName) pfn = appRetry.fullName;
+        try {
+          pulled = await xbox.pullLogs(xboxCfg(), pfn, state.saveRoot);
+          lines.push('Logs (2. Versuch): ' + (pulled && pulled.message));
+        } catch (e) {
+          lines.push('Log-Pull (2. Versuch) fehlgeschlagen: ' + ((e && e.message) || e));
+        }
+      }
+      if (!pulledCount(pulled)) lines.push('IMMER NOCH 0 Log-Dateien: Crash-Analyse dieser Runde NICHT BELASTBAR.');
 
       const a = analyzeLogs(pulled);
       lines.push('Crash-Log: ' + a.crashEntries + ' Eintraege' + (a.hsErr ? ' + hs_err_pid!' : ''));
@@ -290,9 +333,9 @@ module.exports = function start(ctx) {
       lines.push('tiramisu.log (Ende): ' + a.sessions + ' Session(s), ' + a.guestFaults + ' guest fault(s)');
       if (a.logDir) lines.push('Logs lokal: ' + a.logDir);
 
-      state.lastRun = { ok: true, at: new Date().toISOString(), version: version, gameStart: gameStart, crashEntries: a.crashEntries, seconds: Math.round((Date.now() - t0) / 1000) };
+      state.lastRun = { ok: true, at: new Date().toISOString(), version: version, gameStart: gameStart, crashEntries: a.crashEntries, pulledFiles: pulledCount(pulled), seconds: Math.round((Date.now() - t0) / 1000) };
       writeState(state);
-      log('Runde fertig: ' + a.crashEntries + ' Crash-Eintraege');
+      log('Runde fertig: ' + a.crashEntries + ' Crash-Eintraege (' + pulledCount(pulled) + ' Log-Dateien gezogen)');
       return { ok: true, summary: lines.join('\n') };
     } catch (err) {
       state = readState();
