@@ -14,6 +14,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const scgame = require('./scgame');
 
 function log(msg) { console.log(new Date().toISOString(), '[autoloop]', msg); }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -272,6 +273,23 @@ module.exports = function start(ctx) {
       } else {
         lines.push('WARNUNG: Tiramisu-Paket nicht in der App-Liste gefunden, nutze ' + pfn);
         log('findTiramisuApp ohne Treffer, pfn bleibt ' + pfn);
+      }
+
+      // .249 STARTFILES: exe+args frisch auf die Konsole pushen (die Args
+      // tragen -Xlog:...:file=Z:/jvm.log, damit die JVM ihren eigenen
+      // Fehlergrund ins jvm.log schreibt, das der Pull einsammelt).
+      try {
+        fs.mkdirSync(dlDir, { recursive: true });
+        const exeLocal = path.join(dlDir, 'tiramisu_exe.txt');
+        const argsLocal = path.join(dlDir, 'tiramisu_args.txt');
+        fs.writeFileSync(exeLocal, scgame.exe);
+        fs.writeFileSync(argsLocal, scgame.buildArgs('full'));
+        const destDir = 'games/' + state.game;
+        await xbox.pushPath(xboxCfg(), exeLocal, pfn, destDir, false, 'LocalAppData');
+        await xbox.pushPath(xboxCfg(), argsLocal, pfn, destDir, false, 'LocalAppData');
+        lines.push('Startdateien mit -Xlog-Diagnose gepusht (' + destDir + ').');
+      } catch (e) {
+        lines.push('WARNUNG: Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160));
       }
 
       // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
