@@ -217,8 +217,14 @@ module.exports = function start(ctx) {
       const consoleVer = (String(pfn).match(/_(\d+\.\d+\.\d+\.\d+)_x64_/) || [])[1] || '';
 
       let installed = false;
-      const needInstall = cmpVersion(version, state.installedVersion) > 0 ||
-        (consoleVer && cmpVersion(version, consoleVer) > 0);
+      // .244: Die Konsolen-Version ist die Autoritaet - steht sie fest
+      // (Paketname lesbar), entscheidet sie ALLEIN, ob installiert wird.
+      // Der Zustand ist nur Fallback, wenn die App nicht auffindbar ist.
+      // Sonst erzwingt ein leerer Zustand Same-Version-Reinstalls
+      // ("already installed", -2147009285) und verbrennt Retries.
+      const needInstall = consoleVer
+        ? cmpVersion(version, consoleVer) > 0
+        : (!state.installedVersion || cmpVersion(version, state.installedVersion) > 0);
       if (needInstall) {
         const files = await downloadAssets(rel);
         const msix = files.find(function (f) { return /\.msix$/i.test(f); });
