@@ -652,6 +652,28 @@ const server = http.createServer(async function (req, res) {
       try { json(await xboxApi.installAppx(XBOX_CFG, files)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/autoloop/status') {
+      json(autoloopApi ? autoloopApi.status() : { error: 'Autoloop nicht initialisiert' });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/autoloop/run') {
+      if (!autoloopApi) return json({ error: 'Autoloop nicht initialisiert' }, 500);
+      const st = autoloopApi.status();
+      if (st.running) return json({ error: 'Es laeuft bereits eine Runde' }, 409);
+      autoloopApi.runAndNotify('manuell').catch(function (e) { log('Autoloop-Runde fehlgeschlagen: ' + ((e && e.message) || e)); });
+      json({ ok: true, message: 'Runde gestartet (Ergebnis per Telegram und unter /api/autoloop/status)', status: st });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/autoloop/settings') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      if (!autoloopApi) return json({ error: 'Autoloop nicht initialisiert' }, 500);
+      if (data && data.enabled !== undefined) { autoloopApi.setEnabled(Boolean(data.enabled)); delete data.enabled; }
+      if (data && Object.keys(data).length) autoloopApi.setSettings(data);
+      json(autoloopApi.status());
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         provider: PROVIDER,
@@ -718,6 +740,22 @@ try {
   });
 } catch (err) {
   log('Telegram-Bot konnte nicht gestartet werden: ' + ((err && err.message) || err));
+}
+
+// ---------------- Autoloop (SC-auf-Tiramisu-Rundencyklus) ----------------
+// Beobachtet die CI-Releases des Tiramisu-Forks und faehrt neue Builds
+// vollautomatisch auf die Konsole: installieren, Spiel starten, Logs
+// ziehen, Telegram-Kurzfassung. Status/Steuerung: /api/autoloop/*.
+let autoloopApi = null;
+try {
+  autoloopApi = require('./autoloop')({
+    persistDir: path.dirname(CONFIG_PATH),
+    xboxApi: xboxApi,
+    xboxCfg: XBOX_CFG,
+    botCfg: BOT_CFG
+  });
+} catch (err) {
+  log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
 }
 
 server.listen(PORT, function () {

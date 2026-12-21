@@ -143,6 +143,16 @@
   </details>
 
   <details class="card">
+    <summary>Autoloop: SC-Runde vollautomatisch</summary>
+    <p class="muted">Beobachtet die CI-Releases des Tiramisu-Forks (alle paar Minuten). Neue Version: automatisch auf die Konsole installieren, Severed Chains starten, Logs ziehen, Telegram-Kurzfassung. Ergebnis erscheint hier und im Status.</p>
+    <div class="btnrow">
+      <button class="primary" onclick="autoloopRun()">▶ Runde jetzt fahren</button>
+      <button onclick="autoloopToggle()">⏯ Autoloop an/aus</button>
+    </div>
+    <p class="res" id="xb_autoloop"></p>
+  </details>
+
+  <details class="card">
     <summary>Dateien pushen &amp; Pakete installieren</summary>
     <label class="f">Quelle (aus dem ROM-Ordner)</label>
     <div class="btnrow" style="margin-top:4px;"><button onclick="xboxSrc()">Quelle aktualisieren</button></div>
@@ -262,6 +272,7 @@ function tab(v) {
     $('tab-' + views[i]).className = on ? 'active' : '';
   }
   if (v === 'files' && !HD.loaded) hdGo('/storage/emulated/0/XboxLogs');
+  if (v === 'xb') autoloopRefresh();
 }
 
 async function refresh() {
@@ -745,6 +756,38 @@ $('hd_crumbs').addEventListener('click', function (ev) {
   var el = ev.target && ev.target.closest ? ev.target.closest('[data-hdc]') : null;
   if (el) hdGo(el.getAttribute('data-hdc'));
 });
+
+async function autoloopRefresh() {
+  try {
+    var r = await fetch('/api/autoloop/status');
+    var d = await r.json();
+    if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
+    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'ok' : 'Fehler') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'noch keine Runde';
+    setRes('xb_autoloop', 'Autoloop ' + (d.enabled ? 'AN' : 'AUS') + (d.running ? ' (Runde läuft gerade)' : '') +
+      ' | installiert: v' + esc(d.installedVersion || '?') + ' | ' + lr +
+      (d.retries ? ' | Fehlversuche: ' + d.retries : ''));
+  } catch (e) { setRes('xb_autoloop', 'Statusfehler: ' + e, 1); }
+}
+
+async function autoloopRun() {
+  setRes('xb_autoloop', 'Runde gestartet: ggf. installieren, Spielstart, ' + 'Logs ziehen. Ergebnis per Telegram und hier im Status (Tab wechseln aktualisiert).');
+  try {
+    var r = await fetch('/api/autoloop/run', { method: 'POST' });
+    var d = await r.json();
+    setRes('xb_autoloop', d.error ? ('Fehler: ' + d.error) : (d.message || 'gestartet'), d.error ? 1 : 0);
+  } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
+}
+
+async function autoloopToggle() {
+  try {
+    var r = await fetch('/api/autoloop/status');
+    var d = await r.json();
+    if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
+    var r2 = await fetch('/api/autoloop/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !d.enabled }) });
+    var d2 = await r2.json();
+    setRes('xb_autoloop', 'Autoloop jetzt ' + (d2.enabled ? 'AN - beobachtet die CI-Releases.' : 'AUS - nur noch manuelle Runden.'));
+  } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
+}
 
 refresh();
 loadSettings();
