@@ -95,7 +95,16 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // Exception-Events. RUECKBAU, sobald die Front das Jug-Verdaechtigt hat.
 const xlogArgs = '-Xlog:logging=debug:file=Z:/jvm-logging.log -Xlog:all=info:file=Z:/jvm-info.log -Xlog:exceptions=debug:file=Z:/jvm-exceptions.log';
 function buildArgs(mode) {
-  if (mode === 'version') return '-version';
-  return '-Xint -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
+  if (mode === 'version') {
+    // Fix-55-Sonde (22.12.): Die .41-Runde bewies die Ursache: 'Error occurred
+    // during initialization of VM / java/lang/NoClassDefFoundError:
+    // java/lang/Object' (jetzt per fd-Capture lesbar). -Xint aenderte NICHTS
+    // => kein JIT-Problem, sondern VM-Init. Diese Sonde liest das jimage
+    // (Z:/jdk25/lib/modules) ohne Spielklasse: druckt java.base-Modulinfo =>
+    // jimage + Object-Load OK, Fehler liegt woanders. Gleiche Fehlerzeile =>
+    // jimage/modules-Lesepfad oder Datei selbst kaputt.
+    return '--describe-module java.base';
+  }
+  return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
 }
 module.exports = { exe: 'jdk25\\bin\\java.exe', classpath: classpath, xlog: xlogArgs, buildArgs: buildArgs };
