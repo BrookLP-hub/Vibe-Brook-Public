@@ -28,6 +28,7 @@
   button.primary { background:var(--acc); color:#081120; border-color:var(--acc); }
   button.danger { background:#3d1418; border-color:#7a2d33; color:#ffc9c4; }
   button:active { transform: scale(.97); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
   .btnrow { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .btnrow button { flex:1 1 auto; }
   textarea, input.cfg, select.cfg { width:100%; padding:12px; border-radius:12px; border:1px solid var(--line2); background:#10151c; color:var(--txt); font: inherit; font-size:1rem; margin-top:4px; }
@@ -72,6 +73,14 @@
   <div id="chips"><span class="chip">Lade Status...</span></div>
 </div></header>
 <main>
+
+<div class="card" id="auth-card">
+  <h2>🔐 API-Zugang<span class="sub">Token nur für diese Browser-Session; keine Speicherung im Repository oder in config.json.</span></h2>
+  <label class="f" for="api_token">SC_API_TOKEN</label>
+  <input id="api_token" class="cfg" type="password" autocomplete="off" placeholder="Bearer-Token aus der Deployment-Umgebung">
+  <div class="btnrow"><button onclick="saveApiToken()">Token für Session verwenden</button></div>
+  <p class="res" id="auth_status"></p>
+</div>
 
 <section class="view active" id="view-xb">
   <div class="card">
@@ -135,8 +144,9 @@
     <p class="muted">Beobachtet die CI-Releases des Tiramisu-Forks (alle paar Minuten). Neue Version: automatisch auf die Konsole installieren, Severed Chains starten, Logs ziehen, Telegram-Kurzfassung. Ergebnis erscheint hier und im Status.</p>
     <div class="btnrow">
       <button class="primary" onclick="autoloopRun()">▶ Runde jetzt fahren</button>
-      <button onclick="autoloopToggle()">⏯ Autoloop an/aus</button>
+      <button id="autoloop_toggle" onclick="autoloopToggle()">⏯ Autoloop an/aus</button>
     </div>
+    <p class="muted" id="xb_autoloop_lock"></p>
     <p class="res" id="xb_autoloop"></p>
   </details>
 
@@ -184,7 +194,6 @@
     <div class="btnrow" style="margin-top:10px;">
       <button onclick="hdRoot('XboxLogs')">📋 XboxLogs</button>
       <button onclick="hdRoot('Roms')">🎮 Roms</button>
-      <button onclick="hdRoot('sc-console')">⚙️ App-Config</button>
     </div>
     <div class="crumbs" id="hd_crumbs"></div>
     <div id="hd_list"></div>
@@ -240,6 +249,34 @@ var XBOX_RID = {};
 var XB = { path: '' };
 var HD = { path: '', loaded: false };
 
+function apiToken() {
+  try { return sessionStorage.getItem('scApiToken') || ''; } catch (e) { return ''; }
+}
+
+function saveApiToken() {
+  var token = $('api_token').value.trim();
+  try {
+    if (token) sessionStorage.setItem('scApiToken', token);
+    else sessionStorage.removeItem('scApiToken');
+  } catch (e) {}
+  $('api_token').value = '';
+  setRes('auth_status', token ? 'Token für diese Session gespeichert.' : 'Session-Token entfernt.', !token);
+  refresh();
+  loadSettings();
+  autoloopRefresh();
+}
+
+async function apiFetch(url, options) {
+  var opts = Object.assign({}, options || {});
+  opts.headers = Object.assign({}, (options && options.headers) || {});
+  var token = apiToken();
+  if (token) opts.headers.Authorization = 'Bearer ' + token;
+  var response = await window.fetch(url, opts);
+  if (response.status === 401) setRes('auth_status', 'API-Token fehlt oder wurde abgelehnt.', 1);
+  else if (token) setRes('auth_status', 'API-Token für diese Session aktiv.', 0);
+  return response;
+}
+
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function $(id) { return document.getElementById(id); }
 function setRes(id, t, err) { var el = $(id); if (!el) return; el.textContent = t || ''; el.className = 'res' + (err ? ' err' : ''); }
@@ -257,19 +294,19 @@ function tab(v) {
 
 async function refresh() {
   try {
-    var r = await fetch('/api/status');
+    var r = await apiFetch('/api/status');
     var d = await r.json();
     var chips = '';
     chips += '<span class="chip' + (d.xboxConfigured ? ' on' : ' warn') + '">Xbox: ' + (d.xboxConfigured ? 'konfiguriert' : 'Setup fehlt!') + '</span>';
     chips += '<span class="chip' + (d.tgSendConfigured ? ' on' : ' warn') + '">Telegram: ' + (d.tgSendConfigured ? 'gesetzt' : 'kein Token') + '</span>';
-    if (d.autoloop) chips += '<span class="chip' + (d.autoloop.enabled ? ' on' : '') + '">Autoloop ' + (d.autoloop.enabled ? 'AN' : 'AUS') + ' · v' + esc(d.autoloop.installedVersion || '?') + (d.autoloop.running ? ' · Runde läuft' : '') + '</span>';
+    if (d.autoloop) chips += '<span class="chip' + (d.autoloop.enabled ? ' on' : '') + '">Autoloop ' + (d.autoloop.enabled ? 'AN' : 'AUS') + (d.autoloop.automaticAllowed ? '' : ' · gesperrt') + ' · v' + esc(d.autoloop.installedVersion || '?') + (d.autoloop.running ? ' · Runde läuft' : '') + '</span>';
     $('chips').innerHTML = chips;
   } catch (e) {}
 }
 var fsBound = false;
 async function fsGo(p) {
   var target = typeof p === 'string' ? p : $('fspath').value;
-  var r = await fetch('/api/fs?path=' + encodeURIComponent(target));
+  var r = await apiFetch('/api/fs?path=' + encodeURIComponent(target));
   var d = await r.json();
   $('fspath').value = d.path;
   var html = '<p class="muted">' + esc(d.path) + (d.writable ? ' · schreibbar' : ' · NICHT schreibbar') + '</p>';
@@ -297,7 +334,7 @@ async function fsGo(p) {
 
 async function loadSettings() {
   try {
-    var r = await fetch('/api/settings');
+    var r = await apiFetch('/api/settings');
     var d = await r.json();
     $('set_tgToken').placeholder = d.tgTokenSet ? 'Telegram Bot-Token (gesetzt)' : 'Telegram Bot-Token (von @BotFather)';
     $('set_tgChatId').value = d.tgChatId || '';
@@ -320,7 +357,7 @@ async function saveSettings() {
   if (xu) payload.xboxUser = xu;
   var xp = $('set_xboxPass').value.trim();
   if (xp) payload.xboxPass = xp;
-  var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  var r = await apiFetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   var d = await r.json();
   setRes('setresult', d.error ? 'Fehler: ' + d.error : (d.note || 'OK, Dienst startet neu.'), !!d.error);
   $('set_tgToken').value = '';
@@ -330,7 +367,7 @@ async function saveSettings() {
 async function xboxApps() {
   setRes('xb_ctl', 'Lade Apps...');
   try {
-    var r = await fetch('/api/xbox/apps');
+    var r = await apiFetch('/api/xbox/apps');
     var d = await r.json();
     if (d.error) return setRes('xb_ctl', 'Fehler: ' + d.error, 1);
     var opts = '';
@@ -349,7 +386,7 @@ async function xboxLaunch() {
   if (!pkg) return setRes('xb_ctl', 'Erst Apps laden und Paket wählen.', 1);
   setRes('xb_ctl', 'Starte ' + pkg + '...');
   try {
-    var r = await fetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '', rid: XBOX_RID[pkg] || '' }) });
+    var r = await apiFetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '', rid: XBOX_RID[pkg] || '' }) });
     var d = await r.json();
     setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
   } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
@@ -359,7 +396,7 @@ async function xboxKill() {
   var pkg = $('xbox_pkg').value;
   if (!pkg) return setRes('xb_ctl', 'Erst Apps laden und Paket wählen.', 1);
   try {
-    var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
+    var r = await apiFetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
     var d = await r.json();
     setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
   } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
@@ -371,25 +408,30 @@ async function xboxUninstall() {
   if (!confirm('App inkl. LocalState-Daten deinstallieren? ' + pkg)) return;
   setRes('xb_ctl', 'Deinstalliere...');
   try {
-    var r = await fetch('/api/xbox/uninstall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
+    var r = await apiFetch('/api/xbox/uninstall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
     var d = await r.json();
     setRes('xb_ctl', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
   } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
 }
 
-function xboxShot() {
+async function xboxShot() {
   setRes('xb_ctl', 'Hole TV-Screenshot...');
   var img = $('xbox_shot');
-  img.style.display = 'block';
-  img.src = '/api/xbox/screenshot?ts=' + Date.now();
-  img.onload = function () { setRes('xb_ctl', 'Screenshot aktualisiert.'); };
-  img.onerror = function () { setRes('xb_ctl', 'Screenshot fehlgeschlagen.', 1); };
+  try {
+    var r = await apiFetch('/api/xbox/screenshot?ts=' + Date.now());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var nextUrl = URL.createObjectURL(await r.blob());
+    if (img.src.indexOf('blob:') === 0) URL.revokeObjectURL(img.src);
+    img.src = nextUrl;
+    img.style.display = 'block';
+    setRes('xb_ctl', 'Screenshot aktualisiert.');
+  } catch (e) { setRes('xb_ctl', 'Screenshot fehlgeschlagen: ' + e, 1); }
 }
 
 async function xboxFolders() {
   setRes('xb_browse', 'Lade Ordnerorte...');
   try {
-    var r = await fetch('/api/xbox/knownfolders');
+    var r = await apiFetch('/api/xbox/knownfolders');
     var d = await r.json();
     if (d.error) return setRes('xb_browse', 'Fehler: ' + d.error, 1);
     setRes('xb_browse', 'Verfügbare Ordnerorte: ' + ((d.folders && d.folders.length) ? d.folders.join(', ') : '(leere Antwort)'));
@@ -403,7 +445,7 @@ async function xboxBrowse(p) {
   setRes('xb_browse', 'Durchsuche ' + (XB.path || 'LocalState-Root') + '...');
   try {
     var kf = ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
-    var r = await fetch('/api/xbox/files?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(XB.path));
+    var r = await apiFetch('/api/xbox/files?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(XB.path));
     var d = await r.json();
     if (d.error) return setRes('xb_browse', 'Fehler: ' + d.error, 1);
     renderXbBrowse(d);
@@ -457,7 +499,7 @@ async function xboxReadFile(name, sub) {
   try {
     var kf = ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
     var sp = (sub == null ? (XB.path || '') : sub);
-    var r = await fetch('/api/xbox/read?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(sp) + '&name=' + encodeURIComponent(name));
+    var r = await apiFetch('/api/xbox/read?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(sp) + '&name=' + encodeURIComponent(name));
     var d = await r.json();
     if (d.error) return setRes('xb_read', 'Fehler: ' + d.error, 1);
     $('xbox_filecontent').style.display = 'block';
@@ -501,7 +543,7 @@ async function xboxDelete() {
   if (!confirm('Rekursiv löschen: ' + p + '? Das kann nicht rückgängig gemacht werden.')) return;
   setRes('xb_browse', 'Lösche ' + p + '...');
   try {
-    var r = await fetch('/api/xbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, path: p, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
+    var r = await apiFetch('/api/xbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, path: p, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
     var d = await r.json();
     setRes('xb_browse', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
   } catch (e) { setRes('xb_browse', 'Fehler: ' + e, 1); }
@@ -512,7 +554,7 @@ async function xboxLogs() {
   if (!pkg) return setRes('xb_logs', 'Ziel-Paket wählen.', 1);
   setRes('xb_logs', 'Ziehe Logs von der Xbox (kann einige Sekunden dauern)...');
   try {
-    var r = await fetch('/api/xbox/logs?package=' + encodeURIComponent(pkg));
+    var r = await apiFetch('/api/xbox/logs?package=' + encodeURIComponent(pkg));
     var d = await r.json();
     if (d.error) return setRes('xb_logs', 'Fehler: ' + d.error, 1);
     var rows = '';
@@ -528,10 +570,10 @@ async function xboxLogs() {
 async function xboxSrc() {
   setRes('xb_push', 'Lade Quelle...');
   try {
-    var rs = await fetch('/api/settings');
+    var rs = await apiFetch('/api/settings');
     var st = await rs.json();
     var base = st.romDir || '/storage/emulated/0/Roms';
-    var r = await fetch('/api/fs?path=' + encodeURIComponent(base));
+    var r = await apiFetch('/api/fs?path=' + encodeURIComponent(base));
     var d = await r.json();
     if (d.error && (!d.entries || !d.entries.length)) return setRes('xb_push', 'ROM-Ordner nicht lesbar: ' + esc(d.error), 1);
     var opts = '';
@@ -551,7 +593,7 @@ async function xboxPush() {
   if (!src || !pkg) return setRes('xb_push', 'Erst Apps und Quelle laden/wählen.', 1);
   setRes('xb_push', 'Pushe... (bei größeren Ordnern dauert das einen Moment)');
   try {
-    var r = await fetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest, makePath: $('xbox_makepath').checked, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
+    var r = await apiFetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest, makePath: $('xbox_makepath').checked, folder: ($('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
     var d = await r.json();
     setRes('xb_push', d.error ? 'Fehler: ' + d.error : 'Fertig: ' + d.message, !!d.error);
   } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
@@ -562,7 +604,7 @@ async function xboxInstall() {
   if (!src) return setRes('xb_push', 'Erst Quelle laden und Appx wählen.', 1);
   setRes('xb_push', 'Installiere Appx...');
   try {
-    var r = await fetch('/api/xbox/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src }) });
+    var r = await apiFetch('/api/xbox/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src }) });
     var d = await r.json();
     setRes('xb_push', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
   } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
@@ -571,7 +613,7 @@ async function xboxInstall() {
 async function xboxScFiles(mode) {
   setRes('xb_sc', 'Erzeuge SC-Startdateien' + (mode ? ' (Diagnosemodus)' : '') + '...');
   try {
-    var r = await fetch('/api/scfiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: mode || 'full' }) });
+    var r = await apiFetch('/api/scfiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: mode || 'full' }) });
     var d = await r.json();
     setRes('xb_sc', d.error ? 'Fehler: ' + d.error : d.message, !!d.error);
     refresh();
@@ -586,7 +628,7 @@ async function upLoad() {
     lines.push({ n: files[i].name, t: 'lädt... (' + Math.round(files[i].size / 1048576) + ' MiB)' });
     renderUp(lines);
     try {
-      var r = await fetch('/api/upload?name=' + encodeURIComponent(files[i].name), { method: 'POST', body: files[i] });
+      var r = await apiFetch('/api/upload?name=' + encodeURIComponent(files[i].name), { method: 'POST', body: files[i] });
       var d = await r.json();
       lines[i].t = d.error ? 'Fehler: ' + d.error : d.message;
     } catch (e) { lines[i].t = 'Fehler ' + e; }
@@ -606,7 +648,7 @@ function hdRoot(name) { hdGo('/storage/emulated/0/' + name); }
 
 function hdGo(p) {
   setRes('hd_res', 'Lade...');
-  fetch('/api/fs?path=' + encodeURIComponent(p)).then(function (r) { return r.json(); }).then(function (d) {
+  apiFetch('/api/fs?path=' + encodeURIComponent(p)).then(function (r) { return r.json(); }).then(function (d) {
     HD.loaded = true;
     if (d.error && (!d.entries || !d.entries.length)) {
       $('hd_list').innerHTML = '';
@@ -652,7 +694,7 @@ function renderHd(d) {
 async function hdPreview(p) {
   setRes('hd_prev_res', 'Lade Vorschau...');
   try {
-    var r = await fetch('/api/file?path=' + encodeURIComponent(p));
+    var r = await apiFetch('/api/file?path=' + encodeURIComponent(p));
     var t = await r.text();
     var sz = r.headers.get('x-file-size');
     var tailed = r.headers.get('x-file-tailed') === '1';
@@ -664,8 +706,23 @@ async function hdPreview(p) {
   } catch (e) { setRes('hd_prev_res', 'Fehler: ' + e, 1); }
 }
 
-function hdDl(p, txt) {
-  window.location.href = '/api/download?path=' + encodeURIComponent(p) + (txt ? '&txt=1' : '');
+async function hdDl(p, txt) {
+  setRes('hd_res', 'Lade Download...');
+  try {
+    var r = await apiFetch('/api/download?path=' + encodeURIComponent(p) + (txt ? '&txt=1' : ''));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var url = URL.createObjectURL(await r.blob());
+    var disposition = r.headers.get('content-disposition') || '';
+    var match = /filename="?([^";]+)"?/i.exec(disposition);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = match ? match[1] : p.split('/').pop() + (txt ? '.txt' : '');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setRes('hd_res', 'Download gestartet.');
+  } catch (e) { setRes('hd_res', 'Download fehlgeschlagen: ' + e, 1); }
 }
 
 // Delegierte Klick-Handler (einmal binden)
@@ -700,20 +757,26 @@ $('hd_crumbs').addEventListener('click', function (ev) {
 
 async function autoloopRefresh() {
   try {
-    var r = await fetch('/api/autoloop/status');
+    var r = await apiFetch('/api/autoloop/status');
     var d = await r.json();
     if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
-    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'ok' : 'Fehler') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'noch keine Runde';
+    var locked = d.automaticAllowed !== true;
+    $('autoloop_toggle').disabled = locked;
+    $('xb_autoloop_lock').textContent = locked
+      ? 'Automatik gesperrt: SC_AUTOLOOP=1 fehlt. Manuelle authentifizierte Diagnoserunden bleiben möglich.'
+      : 'Automatik ausdrücklich freigegeben; zusätzlich enabled: true erforderlich.';
+    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'OK' : 'FEHLGESCHLAGEN') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'noch keine Runde';
+    var warnings = d.lastRun && d.lastRun.warnings && d.lastRun.warnings.length ? ' | Warnungen: ' + d.lastRun.warnings.length : '';
     setRes('xb_autoloop', 'Autoloop ' + (d.enabled ? 'AN' : 'AUS') + (d.running ? ' (Runde läuft gerade)' : '') +
-      ' | installiert: v' + esc(d.installedVersion || '?') + ' | ' + lr +
-      (d.retries ? ' | Fehlversuche: ' + d.retries : ''));
+      ' | Konsolenversion: v' + esc(d.installedVersion || '?') + ' | ' + lr + warnings +
+      (d.retries ? ' | Fehlversuche: ' + d.retries : ''), !!(d.lastRun && !d.lastRun.ok));
   } catch (e) { setRes('xb_autoloop', 'Statusfehler: ' + e, 1); }
 }
 
 async function autoloopRun() {
   setRes('xb_autoloop', 'Runde gestartet: ggf. installieren, Spielstart, ' + 'Logs ziehen. Ergebnis per Telegram und hier im Status (Tab wechseln aktualisiert).');
   try {
-    var r = await fetch('/api/autoloop/run', { method: 'POST' });
+    var r = await apiFetch('/api/autoloop/run', { method: 'POST' });
     var d = await r.json();
     setRes('xb_autoloop', d.error ? ('Fehler: ' + d.error) : (d.message || 'gestartet'), d.error ? 1 : 0);
   } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
@@ -721,17 +784,20 @@ async function autoloopRun() {
 
 async function autoloopToggle() {
   try {
-    var r = await fetch('/api/autoloop/status');
+    var r = await apiFetch('/api/autoloop/status');
     var d = await r.json();
     if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
-    var r2 = await fetch('/api/autoloop/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !d.enabled }) });
+    if (d.automaticAllowed !== true) return setRes('xb_autoloop', 'Automatik ist durch SC_AUTOLOOP gesperrt.', 1);
+    var r2 = await apiFetch('/api/autoloop/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !d.enabled }) });
     var d2 = await r2.json();
-    setRes('xb_autoloop', 'Autoloop jetzt ' + (d2.enabled ? 'AN - beobachtet die CI-Releases.' : 'AUS - nur noch manuelle Runden.'));
+    setRes('xb_autoloop', d2.error ? d2.error : 'Autoloop jetzt ' + (d2.enabled ? 'AN - beobachtet die CI-Releases.' : 'AUS - nur noch manuelle Runden.'), !!d2.error);
   } catch (e) { setRes('xb_autoloop', 'Fehler: ' + e, 1); }
 }
 
+if (apiToken()) $('api_token').placeholder = 'Token für diese Session gesetzt';
 refresh();
 loadSettings();
+autoloopRefresh();
 setInterval(refresh, 3000);
 </script>
 </body>
