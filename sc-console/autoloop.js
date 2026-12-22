@@ -447,7 +447,15 @@ module.exports = function start(ctx) {
             // und die UL-Dateien selbst.
             ['crt-printf-route', /crt: vfprintf|crt: fprintf on bridge/, 6],
             ['stdio-common-binds', /__stdio_common_vfprintf/, 8],
-            ['jvm-ul-files', /jvm-exceptions|jvm-real/, 8]
+            ['jvm-ul-files', /jvm-exceptions|jvm-real/, 8],
+            // .270 FIX 53i: Beweis-Pattern fuer die .27-Anomalien - die
+            // .27-Session loggte NULL GetCommandLineW-Strtraces (zaehl 20
+            // unverlaendert) und NULL UL-Telemetrie; fopen-Strtrace (62c),
+            // Lockfile-Bridge und hs_err jetzt sichtbar machen.
+            ['getcommandline', /GetCommandLine/, 10],
+            ['crt-telemetry', /crt: /, 12],
+            ['lockfile', /_lock_file|flockfile/, 8],
+            ['hs-err', /hs_err/, 6]
           ];
           let digest = '# tiramisu.log marker digest (' + new Date().toISOString() + ')\n';
           // .269 FIX 53h: LAST-N statt FIRST-N - tiramisu.log ist Multi-Session-
