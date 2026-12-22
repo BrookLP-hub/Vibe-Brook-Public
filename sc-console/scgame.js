@@ -61,7 +61,20 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // Pipeline-Ende-zu-Ende-Test mit GARANTIERTEN Nachrichten (hunderte
 // Klassenladungen direkt nach create_vm) UND als Kontext: die LETZTE
 // geladene Klasse vor dem exit(1) nennt die Phase des Scheiterns.
-const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log -Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm-real.log -Xlog:class+load=info:file=Z:/jvm-classload.log';
+// .268 FIX 53n: ENTScheidungstest nach der .31/Re-Test-Runde. Beweise:
+// (1) UL-Maschinerie lebt - Warnungen liefen auf STDOUT (via Fix-64-Capture
+//     lesbar). (2) Die Datei-Outputs (Slots) bekamen NIE eine Nachricht -
+//     nicht mal die bewiesene cafebabe-NPE (exceptions=info!).
+// Testaufbau:
+// - all=warning:file=Z:/jvm-warn.log (FRISCHER Name, keine Rotation!):
+//   DIESELBEN Warnungen, die stdout erreicht haben, parallel in eine Datei.
+//   Kommt Inhalt => Datei-Outputs funktionieren, Break ist tagset-spezifisch.
+//   0 Bytes => Datei-Outputs sind generell tot.
+// - class+load=info OHNE file= (stdout => Fix-64-Capture): wenn class,load-
+//   Zeilen in guest-console.log erscheinen => Tagset emittiert, Break ist
+//   am Output-Anhaengen; fehlen sie => Tagset emittiert nie (Fundamental).
+// - exceptions-File bleibt als Kontrolle (erwartet weiter 0 B).
+const xlogArgs = '-Xlog:all=warning:file=Z:/jvm-warn.log -Xlog:class+load=info -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
