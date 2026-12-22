@@ -85,9 +85,17 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // Break ist tagset-spezifisch (dann Runde 3 mit class+load:file). Leer
 // => Info-Emission global unterdrueckt => Level-Check-Quelle lesen
 // (logTagSet/log-level Emission) und gezielt fixen.
-const xlogArgs = '-Xlog:all=info:file=Z:/jvm-info.log -Xlog:logging=debug:file=Z:/jvm-logging.log -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
+// Fix-76-Runde (22.12.): Diagnose-Args. Beweislage .40: java.exe stirbt bei
+// ~2.53s mit exit(1) aus dem jli-Pfad (TerminateProcess(-1,1)) und Tiramisu
+// startet es neu - Endlos-Loop, kein Freeze. cafebabe-Fault in JIT-Code auf
+// dem JavaMain-Thread dabei => -Xint umgeht den JIT komplett (Probe: stirbt
+// der Boot auch interpretiert, ist der JIT entlastet). -Xlog-Reihenfolge
+// gedreht: in der .40-Runde verschwand logging=debug aus jvm_args (Probe
+// positional vs. arg-spezifisch), exceptions=debug fuer vollstaendige
+// Exception-Events. RUECKBAU, sobald die Front das Jug-Verdaechtigt hat.
+const xlogArgs = '-Xlog:logging=debug:file=Z:/jvm-logging.log -Xlog:all=info:file=Z:/jvm-info.log -Xlog:exceptions=debug:file=Z:/jvm-exceptions.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
-  return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
+  return '-Xint -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
 }
 module.exports = { exe: 'jdk25\\bin\\java.exe', classpath: classpath, xlog: xlogArgs, buildArgs: buildArgs };
