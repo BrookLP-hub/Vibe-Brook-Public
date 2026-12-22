@@ -490,11 +490,13 @@ module.exports = function start(ctx) {
           try {
             let jvmLoadIdx = -1;
             for (let li = allLines.length - 1; li >= 0; li--) {
-              if (/LoadLibraryW -> "Z:\\jdk25\\bin\\jvm\.dll"/.test(allLines[li])) { jvmLoadIdx = li; break; }
+              // .267 FIX 53m: jvm.dll laedt als Z:\jdk25\bin\server\\jvm.dll (!),
+              // das 53l-Pattern ohne server\\ fand NIE etwas. Beide Pfade.
+              if (/LoadLibraryW -> "Z:\\jdk25\\bin\\(server\\)?jvm\.dll"/.test(allLines[li])) { jvmLoadIdx = li; break; }
             }
             if (jvmLoadIdx >= 0) {
               const blk = [];
-              for (let li = Math.max(0, jvmLoadIdx - 900); li <= jvmLoadIdx && blk.length < 100; li++) {
+              for (let li = Math.max(0, jvmLoadIdx - 6000); li <= jvmLoadIdx && blk.length < 120; li++) {
                 const l = allLines[li];
                 if (/api-ms-win-crt-stdio|_lock_file|entry returned/.test(l)) blk.push(l.length > 220 ? l.slice(0, 220) : l);
               }
