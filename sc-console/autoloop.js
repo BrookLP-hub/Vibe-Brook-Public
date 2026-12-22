@@ -455,7 +455,13 @@ module.exports = function start(ctx) {
             ['getcommandline', /GetCommandLine/, 10],
             ['crt-telemetry', /crt: /, 12],
             ['lockfile', /_lock_file|flockfile/, 8],
-            ['hs-err', /hs_err/, 6]
+            ['hs-err', /hs_err/, 6],
+            // .272 FIX 53k: Welches Modul bindet WELCHE CRT-Dateifunktion und
+            // auf WEN (Bridge-Adresse statt 7FFF-ucrtbase = Override aktiv)?
+            // Klart, ob libjvm fopen/fwrite/fflush/printf ueber die Bridge
+            // zieht oder nicht.
+            ['stdio-family-binds', /bind .*!(fopen|_wfopen|fwrite|fflush|vfprintf|__stdio_common_vfprintf)/, 14],
+            ['stdio-import-summary', /trt: import api-ms-win-crt-stdio-l1-1-0\.dll bound=\d+/, 6]
           ];
           let digest = '# tiramisu.log marker digest (' + new Date().toISOString() + ')\n';
           // .269 FIX 53h: LAST-N statt FIRST-N - tiramisu.log ist Multi-Session-
