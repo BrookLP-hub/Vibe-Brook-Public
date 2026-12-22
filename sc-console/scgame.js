@@ -74,7 +74,18 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 //   Zeilen in guest-console.log erscheinen => Tagset emittiert, Break ist
 //   am Output-Anhaengen; fehlen sie => Tagset emittiert nie (Fundamental).
 // - exceptions-File bleibt als Kontrolle (erwartet weiter 0 B).
-const xlogArgs = '-Xlog:all=warning:file=Z:/jvm-warn.log -Xlog:class+load=info -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
+// .269 FIX 53o: Die 53n-Runde ENTSCHIED die halbe Saga: jvm-warn.log
+// HAT INHALT (os,thread- und cds-Warnungen identisch zu stdout) => UL-
+// Datei-Outputs arbeiten ENDE ZU ENDE (Slot->printf->fwrite->Bytes)!
+// ABER: class+load=info auf stdout erzeugte NICHT EINE Zeile im Capture,
+// exceptions=info blieb trotz bewiesener cafebabe-NPE leer. ALLE je
+// gefangenen UL-Meldungen waren ausschliesslich WARNING-Level.
+// => VERDACHT: INFO-LEVEL-LOGGING IST GLOBAL TOT (nur warning+ fliesst).
+// Entscheidungstest: all=info in eine FRISCHE Datei. Inhalt => info lebt,
+// Break ist tagset-spezifisch (dann Runde 3 mit class+load:file). Leer
+// => Info-Emission global unterdrueckt => Level-Check-Quelle lesen
+// (logTagSet/log-level Emission) und gezielt fixen.
+const xlogArgs = '-Xlog:all=info:file=Z:/jvm-info.log -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
