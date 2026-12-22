@@ -559,7 +559,10 @@ async function pullLogs(cfg, pfn, saveRoot) {
     { sub: '' },
     { sub: 'drive_c/_z_write' },
     { sub: 'drive_c/_z_write/jdk25/bin' },
-    { sub: 'games/severedchains' }
+    { sub: 'drive_c/_z_write/logs' },
+    { sub: 'drive_c/_z_write/crash-reports' },
+    { sub: 'games/severedchains' },
+    { sub: 'games/severedchains/logs' }
   ];
   const wanted = [
     { sub: '', name: 'tiramisu.log' },

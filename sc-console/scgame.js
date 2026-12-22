@@ -52,7 +52,16 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // mit Klasse, Message und Wurfstelle (UL-File-Output: Append-Modus, Sync-
 // Pfad mit fflush JE Zeile, logFileOutput.cpp:280) - inklusive der
 // ungefangenen, auf die die Sessions zusteuern.
-const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log -Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm-real.log';
+// .271 FIX 53j: Die .28-Runde bewies per fopen-Strtrace: BEIDE exceptions-
+// Outputs werden als Bridge-Slots GEOEFFNET, der printf-Wrapper ist aktiv,
+// _lock_file ist gebrueckt - aber NULL UL-Nachricht je geflossen (keine
+// Bridge-Pfad-Telemetrie, Dateien 0 Bytes) und NULL stderr-Print (keine
+// "msvcrt:"-Zeilen) => vermutlich KEINE ungefangene Exception, sondern
+// ein stiller System.exit(1)-artiger Abbruch. NEU: class+load-Output als
+// Pipeline-Ende-zu-Ende-Test mit GARANTIERTEN Nachrichten (hunderte
+// Klassenladungen direkt nach create_vm) UND als Kontext: die LETZTE
+// geladene Klasse vor dem exit(1) nennt die Phase des Scheiterns.
+const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log -Xlog:exceptions=info:file=Q:/Users/UserMgr0/AppData/Local/Packages/Xan.Tiramisu_x81jywntpvgne/LocalState/drive_c/_z_write/jvm-real.log -Xlog:class+load=info:file=Z:/jvm-classload.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
