@@ -85,7 +85,7 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // Break ist tagset-spezifisch (dann Runde 3 mit class+load:file). Leer
 // => Info-Emission global unterdrueckt => Level-Check-Quelle lesen
 // (logTagSet/log-level Emission) und gezielt fixen.
-const xlogArgs = '-Xlog:all=info:file=Z:/jvm-info.log -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
+const xlogArgs = '-Xlog:all=info:file=Z:/jvm-info.log -Xlog:logging=debug:file=Z:/jvm-logging.log -Xlog:exceptions=info:file=Z:/jvm-exceptions.log';
 function buildArgs(mode) {
   if (mode === 'version') return '-version';
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
