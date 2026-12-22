@@ -15,6 +15,7 @@ const http = require('http');
 const https = require('https');
 const path = require('path');
 const scgame = require('./scgame');
+const releaseUtils = require('./release-utils');
 
 function log(msg) { console.log(new Date().toISOString(), '[autoloop]', msg); }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -101,6 +102,11 @@ function cmpVersion(a, b) {
   return 0;
 }
 
+function versionFromPackageFullName(packageFullName) {
+  const match = /_(\d+\.\d+\.\d+\.\d+)_[^_]+_/i.exec(String(packageFullName || ''));
+  return match ? match[1] : '';
+}
+
 function tailText(file, bytes) {
   try {
     const size = fs.statSync(file).size;
@@ -118,9 +124,16 @@ module.exports = function start(ctx) {
   const xbox = ctx.xboxApi;
   const statePath = path.join(persistDir, 'autoloop.json');
   const dlDir = path.join(persistDir, 'autoloop-downloads');
+  const automaticAllowed = ctx.automaticAllowed === true;
+  const scheduleTimers = ctx.scheduleTimers !== false;
+  const wait = ctx.sleep || sleep;
+  const findRelease = ctx.latestRelease || latestRelease;
+  const fetchAssets = ctx.downloadAssets || downloadAssets;
+  const pollPortal = ctx.tiramisuPoll || tiramisuPoll;
+  const postGame = ctx.tiramisuPost || tiramisuPost;
 
   const defaults = {
-    enabled: true,
+    enabled: false,
     repo: 'BrookLP-hub/Tiramisu',
     game: 'severedchains',
     familyFallback: 'Xan.Tiramisu_x81jywntpvgne',
@@ -166,25 +179,16 @@ module.exports = function start(ctx) {
     for (const r of (rels || [])) {
       const tag = String(r.tag_name || '');
       if (tag[0] !== 'v') continue;
-      const assets = (r.assets || []).filter(function (a) { return /\.msix$/i.test(a.name || '') || /\.cer$/i.test(a.name || ''); });
-      if (!assets.some(function (a) { return /\.msix$/i.test(a.name || ''); })) continue;
+      const assets = releaseUtils.selectAssets(r.assets || []);
+      if (!assets.some(function (a) { return a.name === 'Tiramisu.msix'; })) continue;
       if (!best || cmpVersion(tag, best.tag) > 0) best = { tag: tag, assets: assets };
     }
     return best;
   }
 
   async function downloadAssets(rel) {
-    fs.mkdirSync(dlDir, { recursive: true });
-    const out = [];
-    for (const a of rel.assets) {
-      const local = path.join(dlDir, rel.tag + '__' + a.name);
-      if (!fs.existsSync(local) || fs.statSync(local).size !== a.size) {
-        log('Lade ' + a.name + ' (' + Math.round((a.size || 0) / 1048576) + ' MiB)...');
-        await httpDownload(a.browser_download_url, local);
-      }
-      out.push(local);
-    }
-    return out;
+    log('Lade Tiramisu.msix und dev.cer mit verbindlicher SHA-256-Prüfung...');
+    return releaseUtils.downloadReleaseAssets(rel, dlDir, httpDownload);
   }
 
   function analyzeLogs(pulled) {
@@ -224,72 +228,66 @@ module.exports = function start(ctx) {
     const t0 = Date.now();
     let state = readState();
     const lines = ['SC-Runde ' + reason + ':'];
+    const warnings = [];
+    let expectedVersion = '';
+    function warn(message) {
+      const text = String(message || 'Unbekannte Warnung');
+      warnings.push(text);
+      lines.push('WARNUNG: ' + text);
+    }
     try {
-      const rel = await latestRelease(state.repo);
+      const rel = await findRelease(state.repo);
       if (!rel) throw new Error('kein Release mit MSIX im Repo ' + state.repo + ' gefunden');
       const version = rel.tag.replace(/^v/, '');
+      expectedVersion = version;
       lines.push('Release: ' + rel.tag);
       const app = await findTiramisuApp();
       let pfn = (app && app.fullName) || state.familyFallback;
-      const family = (app && app.familyName) || state.familyFallback;
-      const rid = (app && app.rid) || (family + '!App');
+      let family = (app && app.familyName) || state.familyFallback;
+      let rid = (app && app.rid) || (family + '!App');
       // Reale Version auf der Konsole aus dem Paketnamen lesen (z.B.
       // Xan.Tiramisu_0.2.54.5_x64__...): der Zustand kann veraltet sein,
       // die Konsole ist die Wahrheit.
-      const consoleVer = (String(pfn).match(/_(\d+\.\d+\.\d+\.\d+)_x64_/) || [])[1] || '';
+      const consoleVer = versionFromPackageFullName(pfn);
 
       let installed = false;
-      // .244: Die Konsolen-Version ist die Autoritaet - steht sie fest
-      // (Paketname lesbar), entscheidet sie ALLEIN, ob installiert wird.
-      // Der Zustand ist nur Fallback, wenn die App nicht auffindbar ist.
-      // Sonst erzwingt ein leerer Zustand Same-Version-Reinstalls
-      // ("already installed", -2147009285) und verbrennt Retries.
-      const needInstall = consoleVer
-        ? cmpVersion(version, consoleVer) > 0
-        : (!state.installedVersion || cmpVersion(version, state.installedVersion) > 0);
+      const needInstall = !consoleVer || cmpVersion(version, consoleVer) > 0;
       if (needInstall) {
-        const files = await downloadAssets(rel);
+        const files = await fetchAssets(rel);
         const msix = files.find(function (f) { return /\.msix$/i.test(f); });
         const cer = files.filter(function (f) { return /\.cer$/i.test(f); });
-        try { await xbox.killApp(xboxCfg(), pfn); } catch (e) { /* lief evtl. nicht */ }
-        await sleep(3000);
+        if (!msix) throw new Error('Tiramisu.msix fehlt nach dem verifizierten Download');
+        try { await xbox.killApp(xboxCfg(), pfn); } catch (e) {}
+        await wait(3000);
         const res = await xbox.installAppx(xboxCfg(), [msix].concat(cer));
         installed = Boolean(res && res.ok);
         if (!installed && /already installed|reinstallation/i.test(String((res && res.message) || ''))) {
-          // Rettungsanker: die Konsole HAT diese Version bereits (z.B.
-          // manuell installiert) - WDP 0x80073D06. Kein Rundenabbruch,
-          // kein Retry-Verbrauch: weiter zum Start. Faellt auch dann
-          // zurueck, wenn listApps die Konsolen-Version nicht liefern
-          // konnte (consoleVer leer) und der Installversuch uebrig blieb.
-          lines.push('Install: bereits auf der Konsole vorhanden (WDP-Block 0x80073D06) - uebersprungen.');
+          lines.push('Install: bereits auf der Konsole vorhanden (WDP-Block 0x80073D06) - Version wird trotzdem geprüft.');
           installed = true;
         }
         lines.push('Install: ' + (installed ? 'ok' : 'FEHLGESCHLAGEN - ' + String((res && res.message) || '').slice(0, 160)));
         if (!installed) throw new Error('Installation fehlgeschlagen: ' + String((res && res.message) || 'unbekannt'));
-        state.installedVersion = version;
-        state.retries = 0;
-        writeState(state);
       } else {
-        lines.push('Version ' + version + ' bereits installiert (Konsole: ' + (consoleVer || 'unbekannt') + ') - kein Reinstall (Same-Version-Redeploy verboten).');
+        lines.push('Kein Installationslauf: Release ' + version + ', Konsole ' + consoleVer + '.');
       }
 
-      // .245: Ein Upgrade aendert den Paket-Vollnamen (Version ist Teil
-      // des Namens). Kill und Log-Pull brauchen den AKTUELLEN Namen - mit
-      // dem toten Alt-Namen liefen bei der 05:47-Runde App-Stopp und Pull
-      // still ins Leere (0 Dateien, '0 Crash-Eintraege' war ungueltig).
       const appNow = await findTiramisuApp();
+      const actualVersion = versionFromPackageFullName(appNow && appNow.fullName);
       if (appNow && appNow.fullName) {
-        if (appNow.fullName !== pfn) {
-          pfn = appNow.fullName;
-          lines.push('Ziel-Paket nach Install aktualisiert: ' + pfn);
-          log('Paket-Vollname aktualisiert: ' + pfn);
-        } else {
-          log('Paket-Vollname bestaetigt: ' + pfn);
-        }
-      } else {
-        lines.push('WARNUNG: Tiramisu-Paket nicht in der App-Liste gefunden, nutze ' + pfn);
-        log('findTiramisuApp ohne Treffer, pfn bleibt ' + pfn);
+        pfn = appNow.fullName;
+        family = appNow.familyName || family;
+        rid = appNow.rid || rid;
       }
+      if (actualVersion !== version) {
+        state.installedVersion = actualVersion || '';
+        writeState(state);
+        throw new Error('Paketversions-Mismatch: Release ' + version + ', Konsole ' + (actualVersion || 'unbekannt') + '; Start abgebrochen.');
+      }
+      state.installedVersion = actualVersion;
+      state.retries = 0;
+      writeState(state);
+      lines.push('Paketversion auf Konsole verifiziert: ' + actualVersion);
+      log('Paketversion verifiziert: ' + pfn);
 
       // .249 STARTFILES: exe+args frisch auf die Konsole pushen (die Args
       // tragen -Xlog:...:file=Z:/jvm.log, damit die JVM ihren eigenen
@@ -305,7 +303,7 @@ module.exports = function start(ctx) {
         await xbox.pushPath(xboxCfg(), argsLocal, pfn, destDir, false, 'LocalAppData');
         lines.push('Startdateien mit -Xlog-Diagnose gepusht (' + destDir + ').');
       } catch (e) {
-        lines.push('WARNUNG: Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160));
+        warn('Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160));
       }
 
       // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
@@ -332,14 +330,14 @@ module.exports = function start(ctx) {
           }
           let portalUp = false;
           for (let poll = 0; poll < 25 && !portalUp; poll++) {
-            if (poll > 0) await sleep(1000);
+            if (poll > 0) await wait(1000);
             try {
-              await tiramisuPoll(xboxIp(), 9127);
+              await pollPortal(xboxIp(), 9127);
               portalUp = true;
             } catch (e2) { /* App noch nicht wach - weiterpollen */ }
           }
           if (!portalUp) throw new Error('Portal 9127 antwortet nicht (App suspendiert oder tot)');
-          await tiramisuPost(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
+          await postGame(xboxIp(), 9127, '/launch/' + encodeURIComponent(state.game));
           gameStart = 'ok';
           lines.push('Spielstart (' + state.game + ') an Tiramisu-Server gesendet.');
         } catch (e) {
@@ -353,11 +351,9 @@ module.exports = function start(ctx) {
           lines.push('Spielstart Versuch ' + attempt + '/4 fehlgeschlagen (' + msg.slice(0, 130) + ')');
         }
       }
-      if (gameStart !== 'ok' && lines[lines.length - 1].indexOf('Spielstart FEHLGESCHLAGEN') < 0) {
-        lines.push('Spielstart FEHLGESCHLAGEN: ' + gameStart);
-      }
+      if (gameStart !== 'ok') warn('Spielstart fehlgeschlagen: ' + gameStart);
 
-      await sleep((state.runSeconds || 150) * 1000);
+      await wait((state.runSeconds || 150) * 1000);
 
       // App VOR dem Pull beenden: die laufende App haelt tiramisu.log offen,
       // die WDP-Leseprozesse liefern sonst leere Ergebnisse (21.12.(10),
@@ -367,36 +363,36 @@ module.exports = function start(ctx) {
         lines.push('App vor dem Pull beendet.');
       } catch (e) {
         const killMsg = String((e && e.message) || e).slice(0, 160);
-        lines.push('WARNUNG: App-Stopp fehlgeschlagen: ' + killMsg);
+        warn('App-Stopp fehlgeschlagen: ' + killMsg);
         log('killApp fehlgeschlagen: ' + killMsg);
       }
-      await sleep(5000);
+      await wait(5000);
 
       let pulled = null;
       try {
         pulled = await xbox.pullLogs(xboxCfg(), pfn, state.saveRoot);
         lines.push('Logs: ' + (pulled && pulled.message));
       } catch (e) {
-        lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
+        warn('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
       }
       const pulledCount = function (p) { return (p && p.files) ? p.files.filter(function (f) { return f.ok; }).length : 0; };
       if (!pulledCount(pulled)) {
         // .245: 0 Dateien = Crash-Statistik UNGUELTIG (05:13- und 05:47-
         // Runde meldeten faelschlich '0 Crash-Eintraege'). Zweiter Versuch
         // nach 10 s mit frisch aufgeloestem Paket-Vollnamen.
-        lines.push('WARNUNG: 0 Log-Dateien gezogen - Crash-Statistik UNGUELTIG, 2. Versuch...');
+        warn('0 Log-Dateien gezogen - Crash-Statistik UNGUELTIG, 2. Versuch...');
         log('Log-Pull leer, Wiederholung in 10 s');
-        await sleep(10000);
+        await wait(10000);
         const appRetry = await findTiramisuApp();
         if (appRetry && appRetry.fullName) pfn = appRetry.fullName;
         try {
           pulled = await xbox.pullLogs(xboxCfg(), pfn, state.saveRoot);
           lines.push('Logs (2. Versuch): ' + (pulled && pulled.message));
         } catch (e) {
-          lines.push('Log-Pull (2. Versuch) fehlgeschlagen: ' + ((e && e.message) || e));
+          warn('Log-Pull (2. Versuch) fehlgeschlagen: ' + ((e && e.message) || e));
         }
       }
-      if (!pulledCount(pulled)) lines.push('IMMER NOCH 0 Log-Dateien: Crash-Analyse dieser Runde NICHT BELASTBAR.');
+      if (!pulledCount(pulled)) warn('IMMER NOCH 0 Log-Dateien: Crash-Analyse dieser Runde NICHT BELASTBAR.');
 
       // .246: tiramisu.log ist Multi-Session-append (>4 MB) - der Agent
       // kann vom Homedroid-Connector nur die ERSTEN 256k lesen; das
@@ -412,7 +408,7 @@ module.exports = function start(ctx) {
           lines.push('tiramisu.log-Ende (letzte 256k, Agent-lesbar) gesichert: tiramisu.log.tail.txt');
           log('tiramisu.log-Tail gesichert: ' + path.join(pulled.dir, 'tiramisu.log.tail.txt'));
         } catch (e) {
-          lines.push('WARNUNG: tiramisu.log-Tail nicht sicherbar: ' + String((e && e.message) || e));
+          warn('tiramisu.log-Tail nicht sicherbar: ' + String((e && e.message) || e));
         }
       }
 
@@ -511,7 +507,7 @@ module.exports = function start(ctx) {
           lines.push('Marker-Digest gesichert: tiramisu.log.markers.txt (' + digest.length + ' Bytes)');
           log('Marker-Digest gesichert: ' + path.join(pulled.dir, 'tiramisu.log.markers.txt'));
         } catch (e) {
-          lines.push('WARNUNG: Marker-Digest nicht sicherbar: ' + String((e && e.message) || e));
+          warn('Marker-Digest nicht sicherbar: ' + String((e && e.message) || e));
         }
       }
 
@@ -524,19 +520,23 @@ module.exports = function start(ctx) {
       lines.push('tiramisu.log (Ende): ' + a.sessions + ' Session(s), ' + a.guestFaults + ' guest fault(s)');
       if (a.logDir) lines.push('Logs lokal: ' + a.logDir);
 
-      state.lastRun = { ok: true, at: new Date().toISOString(), version: version, gameStart: gameStart, crashEntries: a.crashEntries, pulledFiles: pulledCount(pulled), seconds: Math.round((Date.now() - t0) / 1000) };
+      const pulledFiles = pulledCount(pulled);
+      const versionVerified = actualVersion === version;
+      const ok = versionVerified && gameStart === 'ok' && pulledFiles > 0;
+      lines.push('Rundenstatus: ' + (ok ? 'OK' : 'FEHLGESCHLAGEN'));
+      state.lastRun = { ok: ok, at: new Date().toISOString(), version: version, consoleVersion: actualVersion, versionVerified: versionVerified, gameStart: gameStart, crashEntries: a.crashEntries, pulledFiles: pulledFiles, seconds: Math.round((Date.now() - t0) / 1000), warnings: warnings };
       writeState(state);
-      log('Runde fertig: ' + a.crashEntries + ' Crash-Eintraege (' + pulledCount(pulled) + ' Log-Dateien gezogen)');
-      return { ok: true, summary: lines.join('\n') };
+      log('Runde beendet: ' + (ok ? 'OK' : 'FEHLGESCHLAGEN') + ' (' + a.crashEntries + ' Crash-Eintraege, ' + pulledFiles + ' Log-Dateien, ' + warnings.length + ' Warnungen)');
+      return { ok: ok, summary: lines.join('\n') };
     } catch (err) {
       state = readState();
       state.retries = (state.retries || 0) + 1;
       const giveUp = state.retries >= (state.maxRetries || 3);
       if (giveUp) state.enabled = false;
-      state.lastRun = { ok: false, at: new Date().toISOString(), error: String((err && err.message) || err), retries: state.retries };
+      state.lastRun = { ok: false, at: new Date().toISOString(), version: expectedVersion, error: String((err && err.message) || err), retries: state.retries, warnings: warnings };
       writeState(state);
       lines.push('ABGEBROCHEN: ' + String((err && err.message) || err));
-      if (giveUp) lines.push('Autoloop nach ' + state.retries + ' Fehlversuchen deaktiviert (in der Web-UI wieder einschalten).');
+      if (giveUp) lines.push('Autoloop nach ' + state.retries + ' Fehlversuchen deaktiviert; eine Reaktivierung erfordert ausdrückliche Freigabe.');
       return { ok: false, error: lines.join('\n'), summary: lines.join('\n') };
     } finally {
       running = false;
@@ -547,53 +547,52 @@ module.exports = function start(ctx) {
     await notify('SC-Runde (' + reason + ')\n' + (res.summary || res.error || ''));
   }
 
+  async function pollOnce() {
+    const state = readState();
+    if (!automaticAllowed || !state.enabled || running || !xboxCfg().host) return null;
+    try {
+      const rel = await findRelease(state.repo);
+      if (!rel) return null;
+      const version = rel.tag.replace(/^v/, '');
+      const app = await findTiramisuApp();
+      const consoleVer = versionFromPackageFullName(app && app.fullName);
+      if (!consoleVer) {
+        log('Poll übersprungen: reale Paketversion auf der Konsole nicht lesbar');
+        return null;
+      }
+      if (state.installedVersion !== consoleVer) {
+        state.installedVersion = consoleVer;
+        writeState(state);
+      }
+      if (cmpVersion(version, consoleVer) > 0) {
+        log('Neues Release entdeckt: ' + rel.tag + ' (Konsole: v' + consoleVer + ')');
+        const res = await runRound('Automatik, ' + rel.tag);
+        await notifyRound('Automatik', res);
+        return res;
+      }
+    } catch (err) {
+      log('Poll/Runde fehlgeschlagen: ' + ((err && err.message) || err));
+    }
+    return null;
+  }
+
   async function poll() {
     for (;;) {
       const state = readState();
-      await sleep(Math.max(1, state.pollMinutes || 5) * 60000);
-      if (running) continue;
-      if (!state.enabled) continue;
-      if (!xboxCfg().host) continue;
-      try {
-        const rel = await latestRelease(state.repo);
-        if (!rel) continue;
-        const version = rel.tag.replace(/^v/, '');
-        if (!state.installedVersion || cmpVersion(version, state.installedVersion) > 0) {
-          log('Neues Release entdeckt: ' + rel.tag + ' (installiert: v' + state.installedVersion + ')');
-          const res = await runRound('Automatik, ' + rel.tag);
-          await notifyRound('Automatik', res);
-        }
-      } catch (err) {
-        log('Poll/Runde fehlgeschlagen: ' + ((err && err.message) || err));
-      }
+      await wait(Math.max(1, state.pollMinutes || 5) * 60000);
+      await pollOnce();
     }
   }
 
-  log('startet (Status: ' + statePath + ')');
-  setTimeout(function () { poll(); }, 30000);
-
-  // .255 FIX 52b: Einmal-Runde nach dem Fix-52-Redeploy (die .249er-Args
-  // verschluckten -Xlog als Classpath-WERT - die erste Runde mit korrekten
-  // Args soll sofort laufen, nicht erst beim naechsten Release). Laeuft
-  // GENAU EINMAL: oneShot52bDone persistiert im State-File, Selbst-
-  // disarmierung. Der Poll-Loop bleibt unangetastet (5-min-Cycle).
-  setTimeout(function () {
-    try {
-      const s = readState();
-      if (s && !s.oneShot52bDone) {
-        s.oneShot52bDone = true;
-        writeState(s);
-        api.runAndNotify('Fix-52-Args korrigiert, Einmal-Runde').catch(function (e) {
-          log('Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
-        });
-      }
-    } catch (e2) {
-      log('Einmal-Runde-Trigger fehlgeschlagen: ' + ((e2 && e2.message) || e2));
-    }
-  }, 45000);
+  log('startet (Status: ' + statePath + ', Automatik ' + (automaticAllowed ? 'freigegeben' : 'gesperrt') + ')');
+  if (automaticAllowed && scheduleTimers) {
+    const timer = setTimeout(function () { poll(); }, 30000);
+    if (timer.unref) timer.unref();
+  }
 
   const api = {
     runRound: runRound,
+    pollOnce: pollOnce,
     runAndNotify: async function (reason) {
       const res = await runRound(reason || 'manuell');
       await notifyRound(reason || 'manuell', res);
@@ -602,12 +601,22 @@ module.exports = function start(ctx) {
     status: function () {
       const s = readState();
       return {
-        enabled: s.enabled, repo: s.repo, game: s.game, runSeconds: s.runSeconds,
+        enabled: automaticAllowed && s.enabled === true,
+        configuredEnabled: s.enabled === true,
+        automaticAllowed: automaticAllowed,
+        repo: s.repo, game: s.game, runSeconds: s.runSeconds,
         pollMinutes: s.pollMinutes, installedVersion: s.installedVersion,
         running: running, lastRun: s.lastRun || null, retries: s.retries || 0
       };
     },
-    setEnabled: function (on) { const s = readState(); s.enabled = Boolean(on); if (s.enabled) s.retries = 0; writeState(s); return this.status(); },
+    setEnabled: function (on) {
+      if (on && !automaticAllowed) throw new Error('Automatik ist ohne SC_AUTOLOOP=1 gesperrt');
+      const s = readState();
+      s.enabled = Boolean(on);
+      if (s.enabled) s.retries = 0;
+      writeState(s);
+      return this.status();
+    },
     setSettings: function (patch) {
       const s = readState();
       for (const k of ['game', 'repo', 'runSeconds', 'pollMinutes', 'saveRoot', 'bootSeconds', 'familyFallback']) {
@@ -619,3 +628,6 @@ module.exports = function start(ctx) {
   };
   return api;
 };
+
+module.exports.cmpVersion = cmpVersion;
+module.exports.versionFromPackageFullName = versionFromPackageFullName;

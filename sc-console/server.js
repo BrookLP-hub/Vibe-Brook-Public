@@ -34,6 +34,9 @@ try {
 }
 
 const PORT = Number(process.env.SC_PORT || config.port || 8192);
+const securityApi = require('./security');
+const security = securityApi.fromEnv(process.env);
+const HOST = security.host;
 
 // Der Autoloop sendet NUR per Telegram (sendMessage) - der pollende Bot
 // lebt im Hoerbuch-Deployment, beides beißt sich nicht.
@@ -68,10 +71,14 @@ const scgame = require('./scgame');
 const server = http.createServer(async function (req, res) {
   const url = new URL(req.url, 'http://localhost');
   function json(obj, code) {
-    res.writeHead(code || 200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(code || 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(obj));
   }
   try {
+    if (url.pathname.indexOf('/api/') === 0 && !securityApi.isAuthorized(req, security)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      return json({ error: 'Authentifizierung erforderlich' }, 401);
+    }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       fs.createReadStream(INDEX).pipe(res);
@@ -82,6 +89,7 @@ const server = http.createServer(async function (req, res) {
       try { autoloop = autoloopApi ? autoloopApi.status() : null; } catch (e) {}
       json({
         service: 'sc-console',
+        authRequired: Boolean(security.token),
         xboxConfigured: Boolean(XBOX_CFG.host),
         romDir: XBOX_CFG.romDir,
         tgSendConfigured: Boolean(BOT_CFG.token && BOT_CFG.chatId),
@@ -107,7 +115,7 @@ const server = http.createServer(async function (req, res) {
       return;
     }
     const DL_ROOTS = function () {
-      var roots = ['/storage/emulated/0/XboxLogs', PERSIST_CONFIG_DIR];
+      var roots = ['/storage/emulated/0/XboxLogs'];
       if (XBOX_CFG && XBOX_CFG.romDir) roots.push(XBOX_CFG.romDir);
       return roots;
     };
@@ -123,7 +131,7 @@ const server = http.createServer(async function (req, res) {
     if (req.method === 'GET' && url.pathname === '/api/download') {
       var absD = dlResolve(url.searchParams.get('path'));
       var asTxtD = url.searchParams.get('txt') === '1';
-      if (!absD) return json({ error: 'Pfad nicht erlaubt (nur Roms, XboxLogs, sc-console)' }, 403);
+      if (!absD) return json({ error: 'Pfad nicht erlaubt (nur Roms und XboxLogs)' }, 403);
       var stD;
       try { stD = fs.statSync(absD); } catch (e) { return json({ error: 'Datei nicht gefunden' }, 404); }
       if (!stD.isFile()) return json({ error: 'Keine Datei' }, 400);
@@ -322,7 +330,13 @@ const server = http.createServer(async function (req, res) {
       let data;
       try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
       if (!autoloopApi) return json({ error: 'Autoloop nicht initialisiert' }, 500);
-      if (data && data.enabled !== undefined) { autoloopApi.setEnabled(Boolean(data.enabled)); delete data.enabled; }
+      if (data && data.enabled !== undefined) {
+        if (data.enabled && !autoloopApi.status().automaticAllowed) {
+          return json({ error: 'Automatik ist gesperrt. Setze ausdrücklich SC_AUTOLOOP=1 und enabled: true.' }, 403);
+        }
+        autoloopApi.setEnabled(Boolean(data.enabled));
+        delete data.enabled;
+      }
       if (data && Object.keys(data).length) autoloopApi.setSettings(data);
       json(autoloopApi.status());
       return;
@@ -375,12 +389,16 @@ try {
     persistDir: path.dirname(CONFIG_PATH),
     xboxApi: xboxApi,
     xboxCfg: XBOX_CFG,
-    botCfg: BOT_CFG
+    botCfg: BOT_CFG,
+    automaticAllowed: process.env.SC_AUTOLOOP === '1'
   });
 } catch (err) {
   log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
 }
 
-server.listen(PORT, function () {
-  log('sc-console laeuft auf Port ' + PORT + ' (Konfiguration: ' + CONFIG_PATH + ')');
+server.listen(PORT, HOST, function () {
+  const address = server.address();
+  const boundPort = address && address.port ? address.port : PORT;
+  log('sc-console gebunden an ' + HOST + ':' + boundPort + (securityApi.isLoopbackHost(HOST) ? ' (Loopback)' : ' (Remote ausdrücklich konfiguriert)'));
+  log('API-Auth ' + (security.token ? 'erforderlich' : 'nur durch ausdrückliche Loopback-Ausnahme deaktiviert') + '; Autoloop-Automatik ' + (process.env.SC_AUTOLOOP === '1' ? 'freigegeben' : 'gesperrt'));
 });

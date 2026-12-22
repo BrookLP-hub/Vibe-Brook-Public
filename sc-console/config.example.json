@@ -1,5 +1,6 @@
 {
-  "_kommentar": "Optional. Alle Einstellungen gehen bequemer ueber den Setup-Tab der Web-UI. Persistenter Speicherort: /storage/emulated/0/sc-console/config.json",
+  "_kommentar": "Xbox- und Telegram-Werte bleiben in der lokalen, nicht versionierten config.json. SC_API_TOKEN und optional SC_HOST werden als Deployment-Env gesetzt; dieser Ordner ist kein Download-Root.",
+  "port": 8192,
   "xboxHost": "192.168.1.104:11443",
   "xboxUser": "",
   "xboxPass": "",
