@@ -561,6 +561,7 @@ async function pullLogs(cfg, pfn, saveRoot) {
     { sub: 'drive_c/_z_write/jdk25/bin' },
     { sub: 'drive_c/_z_write/logs' },
     { sub: 'drive_c/_z_write/crash-reports' },
+    { sub: 'drive_c/Temp' },
     { sub: 'games/severedchains' },
     { sub: 'games/severedchains/logs' }
   ];
