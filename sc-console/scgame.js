@@ -112,4 +112,8 @@ function buildArgs(mode) {
   }
   return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
 }
-module.exports = { exe: 'jdk25\\bin\\java.exe', classpath: classpath, xlog: xlogArgs, buildArgs: buildArgs };
+const exe = 'jdk25\\bin\\java.exe';
+const launchDir = '.tiramisu';
+const launchName = 'steam-launch-exe.txt';
+const launchContent = exe + '\n.\n';
+module.exports = { exe: exe, classpath: classpath, xlog: xlogArgs, buildArgs: buildArgs, launchDir: launchDir, launchName: launchName, launchContent: launchContent };

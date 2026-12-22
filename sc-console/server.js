@@ -195,9 +195,12 @@ const server = http.createServer(async function (req, res) {
       const scArgs = scgame.buildArgs(scMode === 'version' ? 'version' : 'full');
       try {
         fs.mkdirSync(XBOX_CFG.romDir, { recursive: true });
+        const scLaunchDir = path.join(XBOX_CFG.romDir, scgame.launchDir);
+        fs.mkdirSync(scLaunchDir, { recursive: true });
         fs.writeFileSync(path.join(XBOX_CFG.romDir, 'tiramisu_exe.txt'), scExe);
         fs.writeFileSync(path.join(XBOX_CFG.romDir, 'tiramisu_args.txt'), scArgs);
-        json({ ok: true, message: 'tiramisu_exe.txt + tiramisu_args.txt im ROM-Ordner' + (scMode === 'version' ? ' (Args: nur -version, Diagnosemodus)' : '') + '. Beide per Pusher in den SC-Spieleordner schieben (Ziel z.B. games/severedchains).' });
+        fs.writeFileSync(path.join(scLaunchDir, scgame.launchName), scgame.launchContent);
+        json({ ok: true, message: 'tiramisu_exe.txt + tiramisu_args.txt + .tiramisu/steam-launch-exe.txt im ROM-Ordner' + (scMode === 'version' ? ' (Args: nur -version, Diagnosemodus)' : '') + '. Dateien und .tiramisu-Ordner per Pusher nach games/severedchains schieben.' });
       } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }

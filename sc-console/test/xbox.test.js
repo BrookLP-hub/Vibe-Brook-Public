@@ -64,3 +64,53 @@ test('pullLogs downloads hs_err files from drive_c/Temp', async function (t) {
   assert.equal(fs.readFileSync(hsErr.local, 'utf8'), '# hs_err test\n');
   assert.equal(result.files.some(function (f) { return f.name === 'ignore.txt'; }), false);
 });
+
+test('pushPath uploads the launch override inside .tiramisu at the game root', async function (t) {
+  const originalRequest = https.request;
+  const uploads = [];
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    const chunks = [];
+    req.write = function (chunk) {
+      chunks.push(Buffer.from(chunk));
+      return true;
+    };
+    req.setTimeout = function () {};
+    req.end = function () {
+      uploads.push({ path: opts.path, body: Buffer.concat(chunks) });
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      queueMicrotask(function () {
+        callback(res);
+        res.emit('data', '');
+        res.emit('end');
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-xbox-push-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const launchDir = path.join(dir, '.tiramisu');
+  fs.mkdirSync(launchDir);
+  const launchContent = 'jdk25\\bin\\java.exe\n.\n';
+  fs.writeFileSync(path.join(launchDir, 'steam-launch-exe.txt'), launchContent);
+  const xbox = require('../xbox.js');
+  const result = await xbox.pushPath(
+    { host: '127.0.0.1:11443', user: 'user', pass: 'pass' },
+    launchDir,
+    'Xan.Tiramisu_0.2.54.51_x64__x81jywntpvgne',
+    'games/severedchains',
+    false,
+    'LocalAppData'
+  );
+  assert.equal(result.ok, true);
+  assert.equal(uploads.length, 1);
+  const url = new URL(uploads[0].path, 'https://xbox.invalid');
+  assert.equal(url.searchParams.get('path'), '/LocalState/games/severedchains');
+  assert.equal(url.searchParams.get('extract'), 'true');
+  const body = uploads[0].body.toString('utf8');
+  assert.ok(body.includes('.tiramisu/steam-launch-exe.txt'));
+  assert.ok(body.includes(launchContent));
+});

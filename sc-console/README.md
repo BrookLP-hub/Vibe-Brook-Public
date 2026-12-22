@@ -13,7 +13,9 @@ stabil und familietauglich bleiben soll.
   Spricht mit dem Xbox Device Portal (Dev Mode, https://IP:11443, Basic Auth
   + CSRF-Token).
 - **SC-Startdateien**: legt `tiramisu_exe.txt` + `tiramisu_args.txt` (full
-  oder `-version`-Diagnose) im ROM-Ordner ab.
+  oder `-version`-Diagnose) sowie `.tiramisu/steam-launch-exe.txt` mit
+  Working Directory Spielroot im ROM-Ordner ab; der Autoloop pusht alle drei
+  automatisch nach `games/severedchains`.
 - **Autoloop**: beobachtet die GitHub-Releases des Tiramisu-Forks (CI
   publiziert jeden grünen Build als Release `v<Version>` mit Tiramisu.msix +
   dev.cer). Neue Version: Assets laden, per WDP installieren, App starten,

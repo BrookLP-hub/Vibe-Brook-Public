@@ -298,12 +298,17 @@ module.exports = function start(ctx) {
         fs.mkdirSync(dlDir, { recursive: true });
         const exeLocal = path.join(dlDir, 'tiramisu_exe.txt');
         const argsLocal = path.join(dlDir, 'tiramisu_args.txt');
+        const launchLocalDir = path.join(dlDir, scgame.launchDir);
+        fs.mkdirSync(launchLocalDir, { recursive: true });
+        const launchLocal = path.join(launchLocalDir, scgame.launchName);
         fs.writeFileSync(exeLocal, scgame.exe);
         fs.writeFileSync(argsLocal, scgame.buildArgs('full'));
+        fs.writeFileSync(launchLocal, scgame.launchContent);
         const destDir = 'games/' + state.game;
         await xbox.pushPath(xboxCfg(), exeLocal, pfn, destDir, false, 'LocalAppData');
         await xbox.pushPath(xboxCfg(), argsLocal, pfn, destDir, false, 'LocalAppData');
-        lines.push('Startdateien mit -Xlog-Diagnose gepusht (' + destDir + ').');
+        await xbox.pushPath(xboxCfg(), launchLocalDir, pfn, destDir, false, 'LocalAppData');
+        lines.push('Startdateien + Spielroot-Working-Directory gepusht (' + destDir + ').');
       } catch (e) {
         lines.push('WARNUNG: Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160));
       }
