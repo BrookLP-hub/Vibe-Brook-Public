@@ -461,7 +461,11 @@ module.exports = function start(ctx) {
             // Klart, ob libjvm fopen/fwrite/fflush/printf ueber die Bridge
             // zieht oder nicht.
             ['stdio-family-binds', /bind .*!(fopen|_wfopen|fwrite|fflush|vfprintf|__stdio_common_vfprintf)/, 14],
-            ['stdio-import-summary', /trt: import api-ms-win-crt-stdio-l1-1-0\.dll bound=\d+/, 6]
+            ['stdio-import-summary', /trt: import api-ms-win-crt-stdio-l1-1-0\.dll bound=\d+/, 6],
+            // .266 FIX 53l: Gast-Konsolen-Capture (Tiramisu Fix 64) sichtbar
+            // machen - hier landen UL-Warnungen, UL-Konfigfehler und die
+            // ungefangene Java-Exception als TEXT.
+            ['guest-console', /guest-console|guest console sink|crt: printf REAL/, 12]
           ];
           let digest = '# tiramisu.log marker digest (' + new Date().toISOString() + ')\n';
           // .269 FIX 53h: LAST-N statt FIRST-N - tiramisu.log ist Multi-Session-
@@ -475,6 +479,31 @@ module.exports = function start(ctx) {
             }
             const shown = found.slice(-ms[2]);
             digest += '\n## ' + ms[0] + ' (' + shown.length + ' von ' + found.length + ')\n' + (shown.length ? shown.join('\n') : '(keine Treffer)') + '\n';
+          }
+          // .266 FIX 53l: jvm.dlls EIGENER stdio-Bind-Block. Die .30-Runde
+          // bewies: UL-Schreibmaschinerie lebt (stdout-Warnungen liefen),
+          // aber die UL-Datei-Outputs bekamen NIE eine Nachricht. Letzte
+          // offene Frage: bindet libjvm fopen/fwrite/printf/_lock_file auf
+          // die Bridge oder die echte ucrtbase? Der Bind-Block liegt VOR
+          // der modtrace-LoadLibraryW-Ankuedigung (Rueckgabe-Log), deshalb
+          // Fenster VOR der letzten jvm.dll-Ladung, gefiltert auf stdio.
+          try {
+            let jvmLoadIdx = -1;
+            for (let li = allLines.length - 1; li >= 0; li--) {
+              if (/LoadLibraryW -> "Z:\\jdk25\\bin\\jvm\.dll"/.test(allLines[li])) { jvmLoadIdx = li; break; }
+            }
+            if (jvmLoadIdx >= 0) {
+              const blk = [];
+              for (let li = Math.max(0, jvmLoadIdx - 900); li <= jvmLoadIdx && blk.length < 100; li++) {
+                const l = allLines[li];
+                if (/api-ms-win-crt-stdio|_lock_file|entry returned/.test(l)) blk.push(l.length > 220 ? l.slice(0, 220) : l);
+              }
+              digest += '\n## jvm-dll-stdio-blocks (Fenster vor letzter jvm.dll-Ladung)\n' + (blk.length ? blk.join('\n') : '(keine Treffer)') + '\n';
+            } else {
+              digest += '\n## jvm-dll-stdio-blocks\n(jvm.dll-Ladung nicht im Log)\n';
+            }
+          } catch (e) {
+            digest += '\n## jvm-dll-stdio-blocks (Fehler: ' + String((e && e.message) || e) + ')\n';
           }
           fs.writeFileSync(path.join(pulled.dir, 'tiramisu.log.markers.txt'), digest);
           lines.push('Marker-Digest gesichert: tiramisu.log.markers.txt (' + digest.length + ' Bytes)');
