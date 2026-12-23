@@ -114,3 +114,55 @@ test('pushPath uploads the launch override inside .tiramisu at the game root', a
   assert.ok(body.includes('.tiramisu/steam-launch-exe.txt'));
   assert.ok(body.includes(launchContent));
 });
+
+test('pullLogs writes a readable tail sidecar for large logs', async function (t) {
+  const originalRequest = https.request;
+  const largeBody = 'FIRST-MARKER\n' + 'x'.repeat(262144) + '\nLAST-MARKER\n';
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    req.write = function () {};
+    req.setTimeout = function () {};
+    req.end = function () {
+      const url = new URL(opts.path, 'https://xbox.invalid');
+      const subPath = url.searchParams.get('path') || '';
+      const fileName = url.searchParams.get('filename') || '';
+      let body = '';
+      if (url.pathname === '/api/filesystem/apps/files') {
+        const items = subPath === '/LocalState/drive_c/_z_write' ? [
+          { Name: 'jvm-info.log', Type: 32 }
+        ] : [];
+        body = JSON.stringify({ Items: items });
+      } else if (url.pathname === '/api/filesystem/apps/file') {
+        body = fileName === 'jvm-info.log' ? largeBody : 'log\n';
+      }
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      queueMicrotask(function () {
+        callback(res);
+        res.emit('data', body);
+        res.emit('end');
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-xbox-tail-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const xbox = require('../xbox.js');
+  const result = await xbox.pullLogs(
+    { host: '127.0.0.1:11443', user: 'user', pass: 'pass' },
+    'Xan.Tiramisu_0.2.54.51_x64__x81jywntpvgne',
+    dir
+  );
+  const info = result.files.find(function (f) { return f.name === 'jvm-info.log'; });
+  assert.ok(info);
+  assert.equal(info.ok, true);
+  assert.ok(info.tailLocal);
+  assert.equal(fs.readFileSync(info.local, 'utf8'), largeBody);
+  const tail = fs.readFileSync(info.tailLocal, 'utf8');
+  assert.ok(tail.includes('LAST-MARKER'));
+  assert.equal(tail.includes('FIRST-MARKER'), false);
+  assert.ok(tail.length <= 262144);
+  assert.equal(result.files.some(function (f) { return f.name.endsWith('.tail256k.txt'); }), false);
+});

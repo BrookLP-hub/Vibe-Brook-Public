@@ -600,7 +600,15 @@ async function pullLogs(cfg, pfn, saveRoot) {
       const safe = sanitizeName((w.sub ? w.sub.replace(/\//g, '__') + '__' : '') + w.name);
       const local = path.join(outDir, safe);
       fs.writeFileSync(local, body);
-      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, ok: true });
+      let tailLocal = null;
+      if (body.length > 262144) {
+        const tail = body.slice(-262144);
+        const newline = tail.indexOf('\n');
+        tailLocal = local + '.tail256k.txt';
+        fs.writeFileSync(tailLocal, newline >= 0 ? tail.slice(newline + 1) : tail);
+        log('Log-Tail gesichert: ' + tailLocal);
+      }
+      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, tailLocal: tailLocal, ok: true });
       log('Log gesichert: ' + w.name + ' -> ' + local);
     } catch (e) {
       files.push({ name: w.name, sub: w.sub || 'LocalState', error: String((e && e.message) || e), ok: false });
