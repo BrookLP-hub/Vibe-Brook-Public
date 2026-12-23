@@ -110,6 +110,12 @@ function cmpVersion(a, b) {
   return 0;
 }
 
+function syncInstalledVersion(state, consoleVer) {
+  if (!consoleVer || state.installedVersion === consoleVer) return false;
+  state.installedVersion = consoleVer;
+  return true;
+}
+
 function tailText(file, bytes) {
   try {
     const size = fs.statSync(file).size;
@@ -353,6 +359,7 @@ module.exports = function start(ctx) {
       // Xan.Tiramisu_0.2.54.5_x64__...): der Zustand kann veraltet sein,
       // die Konsole ist die Wahrheit.
       const consoleVer = (String(pfn).match(/_(\d+\.\d+\.\d+\.\d+)_x64_/) || [])[1] || '';
+      if (syncInstalledVersion(state, consoleVer)) writeState(state);
 
       let installed = false;
       // .244: Die Konsolen-Version ist die Autoritaet - steht sie fest
@@ -791,6 +798,7 @@ module.exports = function start(ctx) {
 
 module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
+module.exports.syncInstalledVersion = syncInstalledVersion;
 module.exports.oneShotLogPull = oneShotLogPull;
 module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
 module.exports.oneShotModsDiag = oneShotModsDiag;
