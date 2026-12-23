@@ -42,6 +42,42 @@ stabil und familietauglich bleiben soll.
   im Setup-Tab der Web-UI gesetzt (persistent unter
   `/storage/emulated/0/sc-console/config.json`).
 
+## MCP-Sidecar `run_autoloop`
+
+`mcp-server.js` stellt einen separaten, abhängigkeitsfreien MCP-Server mit
+genau einem Tool bereit: `run_autoloop` ohne Argumente. Das Tool ruft
+ausschliesslich `POST http://127.0.0.1:<SC_CONSOLE_PORT>/api/autoloop/run` auf
+und startet dadurch eine Runde im bereits laufenden sc-console. Es startet
+keine zweite Autoloop-Instanz.
+
+- `SC_MCP_TOKEN` ist Pflicht und muss mindestens 32 Zeichen lang sein. Der
+  Vergleich erfolgt über SHA-256-Digests in konstanter Zeit.
+- Der MCP-Listener und der sc-console-Upstream sind fest auf Loopback
+  beschränkt. `SC_MCP_HOST` akzeptiert nur `127.0.0.1` oder `::1`; ein
+  öffentlicher Direkt-Bind ist damit nicht konfigurierbar.
+- Standardports: MCP `8193` (`SC_MCP_PORT`), sc-console `8192`
+  (`SC_CONSOLE_PORT`).
+- `SC_CONSOLE_TOKEN` ist optional und wird als zusätzlicher Bearer-Token an
+  sc-console mitgesendet. Der Sidecar ersetzt nicht die Absicherung der
+  bestehenden sc-console-API.
+- Jede Ausführung schreibt `tool_start` und `tool_end` als JSONL nach
+  `SC_MCP_AUDIT` (Standard: `/storage/emulated/0/sc-console/mcp-audit.jsonl`).
+  Die Datei rotiert bei 1 MiB; MCP- und Upstream-Tokens werden in Antworten
+  und Audit-Einträgen maskiert.
+
+Lokaler Start ohne Deployment:
+
+```sh
+SC_MCP_TOKEN='<mindestens-32-zufaellige-zeichen>' \
+SC_MCP_AUDIT=/storage/emulated/0/sc-console/mcp-audit.jsonl \
+npm run start:mcp
+```
+
+MCP-Endpunkt: `POST /mcp` mit `Authorization: Bearer <SC_MCP_TOKEN>`.
+Der vorhandene Homedroid-Connector wird durch diesen Code nicht verändert.
+Deployment, eine Reverse-Proxy-/Connector-Umstellung und das Auslösen einer
+Runde sind separate Schritte mit ausdrücklicher Freigabe.
+
 ## Telegram
 
 Der Autoloop **sendet nur** (sendMessage). Der pollende Bot (Magnets, /xbox
