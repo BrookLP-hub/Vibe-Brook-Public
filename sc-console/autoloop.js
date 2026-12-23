@@ -356,11 +356,14 @@ module.exports = function start(ctx) {
         fs.writeFileSync(exeLocal, scgame.exe);
         fs.writeFileSync(argsLocal, scgame.buildArgs('full'));
         fs.writeFileSync(launchLocal, scgame.launchContent);
-        // Fix 92 (SC logs): mods-Platzhalter mitpushen (s.o.).
+        const destDir = 'games/' + state.game;
+        // Fix 92b (SC logs): destDir VOR dem mods-Push deklarieren - die
+        // 92-Version nutzte die const vor ihrer Deklaration (TDZ), der
+        // ReferenceError flog in den catch und nahm die GESAMTE
+        // Startdateien-Sektion mit (.55-Runde 04:54: ohne exe/args/mods).
         const modsLocal = ensureModsPlaceholder(path.join(dlDir, 'sc-mods', 'mods'));
         await xbox.pushPath(xboxCfg(), path.dirname(modsLocal), pfn, destDir, false, 'LocalAppData');
         lines.push('Mods-Verzeichnis gepusht (' + destDir + '/mods).');
-        const destDir = 'games/' + state.game;
         await xbox.pushPath(xboxCfg(), exeLocal, pfn, destDir, false, 'LocalAppData');
         await xbox.pushPath(xboxCfg(), argsLocal, pfn, destDir, false, 'LocalAppData');
         await xbox.pushPath(xboxCfg(), launchLocalDir, pfn, destDir, false, 'LocalAppData');
@@ -667,14 +670,14 @@ module.exports = function start(ctx) {
       .catch(function (e) { log('Einmal-Log-Pull fehlgeschlagen: ' + ((e && e.message) || e)); });
   }, ctx.oneShotLogPullDelayMs || 60000);
 
-  // Fix 92 (SC logs): Einmal-Runde nach diesem Deploy - sie pusht den
-  // mods-Platzhalter und validiert sofort, dass der NoSuchFileException-
-  // Abbruch weg ist, ohne auf das naechste Tiramisu-Release zu warten.
+  // Fix 92b (SC logs): Einmal-Runde nach diesem Deploy (neuer Flag-Name:
+  // der 92-Vorlauf verbrannte sich mit einer Runde, deren mods-Push am
+  // TDZ-Fehler scheiterte).
   setTimeout(function () {
     try {
       const s = readState();
-      if (s && !s.oneShotModsRoundDone) {
-        s.oneShotModsRoundDone = true;
+      if (s && !s.oneShotModsPushRoundDone) {
+        s.oneShotModsPushRoundDone = true;
         writeState(s);
         api.runAndNotify('Fix 92 mods-Verzeichnis, Einmal-Runde').catch(function (e) {
           log('Fix-92-Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
