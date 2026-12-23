@@ -93,18 +93,14 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // gedreht: in der .40-Runde verschwand logging=debug aus jvm_args (Probe
 // positional vs. arg-spezifisch), exceptions=debug fuer vollstaendige
 // Exception-Events. RUECKBAU, sobald die Front das Jug-Verdaechtigt hat.
-// Fix 97b (23.12., .56-Runde): Die 97a-Runde schrieb ihre eigene Fehlermeldung
-// in die guest-console: 'Invalid decorator filecount=0' => die JVM startete
-// NICHT ('Error: Could not create the Java Virtual Machine'). Ursache per
-// JDK-Quelle (TestLogRotation.java) und lokalem Repro (OpenJDK 17): Output-
-// Options stehen im VIERTE Doppelpunkt-Feld hinter einem LEEREN Decorator-
-// Feld - ':filecount=0' landet sonst im Decorator-Slot. Korrekt ist
-// 'file=<pfad>::filecount=0'. Repro: Einzeldoppelpunkt bricht 1:1 wie auf
-// der Konsole, Doppeldoppelpunkt parst sauber und filecount=0 schaltet die
-// Rotation ab (LogFileOutput: _file_count == 0 -> keine Rotation, der
-// 10-MB-Rename-auf-Z:-Writer-Tod entfaellt). Die Z:-Runde der .61-Session
-// bewies, dass 'file=Z:/...' als Output-Feld erkannt wird.
-const xlogArgs = '-Xlog:logging=debug:file=Z:/jvm-logging.log::filecount=0 -Xlog:all=info:file=Z:/jvm-info.log::filecount=0 -Xlog:exceptions=info:file=Z:/jvm-exceptions.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
+// Fix 97c (23.12., .62-Runde): Die erste Fix-97-Runde lief tiefer als je
+// zuvor (DRGN0/2554 passiert, mitten in DRGN24) und endete im harten
+// OS-Kill ohne jede Exception, ohne OOM-HeapDump, ohne Disk-Fehler.
+// Ausschluss-Experiment gegen die Dateigroessen-Hypothese: 'all=info'
+// (211 MB jvm-info.log, schreibt jede der 87k Unpack-Exceptions DOPPELT)
+// und 'logging=debug' fliegen raus; 'gc=info' zeigt Heap/GC kurz vor dem
+// Kill. exceptions=info bleibt als unbegrenzte Black-Box.
+const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log::filecount=0 -Xlog:gc=info:file=Z:/jvm-gc.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
 function buildArgs(mode) {
   if (mode === 'version') {
     // Fix-55-Sonde (22.12.): Die .41-Runde bewies die Ursache: 'Error occurred
