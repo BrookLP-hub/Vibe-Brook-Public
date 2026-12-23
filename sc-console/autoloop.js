@@ -179,12 +179,16 @@ async function oneShotExistingFiles(ctx) {
     const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
     pfn = (app && app.fullName) || '';
   } catch (e) { log('Existing-Files: App-Suche fehlgeschlagen - nutze Fallback.'); }
-  pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
+  const versionedFallback = s.installedVersion ? 'Xan.Tiramisu_' + s.installedVersion + '_x64__x81jywntpvgne' : '';
+  pfn = pfn || s.packageFallback || versionedFallback || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
   const dest = 'games/' + (s.game || 'severedchains');
+  log('Existing-Files: verwende Paket ' + pfn);
   try { await xbox.killApp(xboxCfg, pfn); }
   catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
   await sleep(ctx.appStopDelayMs === undefined ? 3000 : ctx.appStopDelayMs);
+  log('Existing-Files: push JAR nach ' + dest);
   await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');
+  log('Existing-Files: JAR gepusht, lese config.conf');
   const currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, dest, 'config.conf');
   if (typeof currentConfig !== 'string') throw new Error('config.conf konnte nicht gelesen werden');
   const downloadDir = path.join(persistDir, 'autoloop-downloads');
@@ -192,6 +196,7 @@ async function oneShotExistingFiles(ctx) {
   const localConfig = path.join(downloadDir, 'config.conf');
   fs.writeFileSync(localConfig, gameArtifact.withExistingFilesEnabled(currentConfig));
   await xbox.pushPath(xboxCfg, localConfig, pfn, dest, false, 'LocalAppData');
+  log('Existing-Files: aktualisierte Config gepusht');
   s.oneShotExistingFilesDone = true;
   fs.writeFileSync(statePath, JSON.stringify(s, null, 2));
   return { skipped: false, pfn: pfn, jar: jar, config: localConfig };
