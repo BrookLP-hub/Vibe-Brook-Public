@@ -139,6 +139,8 @@ test('pullLogs writes readable tail and complete chunk sidecars for large logs',
       const res = new EventEmitter();
       res.statusCode = 200;
       res.headers = {};
+      res.pause = function () {};
+      res.resume = function () {};
       queueMicrotask(function () {
         callback(res);
         res.emit('data', body);
@@ -174,4 +176,71 @@ test('pullLogs writes readable tail and complete chunk sidecars for large logs',
   assert.ok(chunks.every(function (chunk) { return Buffer.byteLength(chunk, 'utf8') <= 262144; }));
   assert.equal(chunks.some(function (chunk) { return chunk.includes('\uFFFD'); }), false);
   assert.equal(result.files.some(function (f) { return f.name.endsWith('.tail256k.txt'); }), false);
+});
+
+test('pullLogs streams response buffers without string concatenation', async function (t) {
+  const originalRequest = https.request;
+  const expected = Buffer.concat([
+    Buffer.from('fix89: SetupDiEnumDeviceInfo.entry\n'),
+    Buffer.alloc(131072, 0x78),
+    Buffer.from('\nfix89: SetupDiEnumDeviceInfo.return result=0 err=6\n')
+  ]);
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    req.write = function () {};
+    req.setTimeout = function () {};
+    req.end = function () {
+      const url = new URL(opts.path, 'https://xbox.invalid');
+      const browse = url.pathname === '/api/filesystem/apps/files';
+      const fileName = url.searchParams.get('filename') || '';
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      let paused = false;
+      let offset = 0;
+      const emitNext = function () {
+        if (paused) return;
+        if (offset >= expected.length) {
+          res.emit('end');
+          return;
+        }
+        const chunk = expected.subarray(offset, Math.min(offset + 4096, expected.length));
+        chunk.toString = function () { throw new Error('unexpected string conversion'); };
+        offset += chunk.length;
+        res.emit('data', chunk);
+        queueMicrotask(emitNext);
+      };
+      res.pause = function () { paused = true; };
+      res.resume = function () {
+        paused = false;
+        queueMicrotask(emitNext);
+      };
+      queueMicrotask(function () {
+        callback(res);
+        if (browse) {
+          res.emit('data', JSON.stringify({ Items: [] }));
+          res.emit('end');
+        } else if (fileName === 'tiramisu.log') {
+          emitNext();
+        } else {
+          res.emit('end');
+        }
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-xbox-stream-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const xbox = require('../xbox.js');
+  const result = await xbox.pullLogs(
+    { host: '127.0.0.1:11443', user: 'user', pass: 'pass' },
+    'Xan.Tiramisu_0.2.54.54_x64__x81jywntpvgne',
+    dir
+  );
+  const log = result.files.find(function (f) { return f.name === 'tiramisu.log'; });
+  assert.ok(log);
+  assert.equal(log.ok, true);
+  assert.equal(log.size, expected.length);
+  assert.deepEqual(fs.readFileSync(log.local), expected);
 });

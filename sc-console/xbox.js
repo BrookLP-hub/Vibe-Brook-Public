@@ -33,9 +33,27 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
       rejectUnauthorized: false,
       headers: Object.assign(baseHeaders, (options && options.headers) || {})
     };
+    let out = null;
     const req = https.request(opts, function (res) {
       let data = '';
-      res.on('data', function (c) { data += c; });
+      if (options && options.outFile && res.statusCode < 400) {
+        out = fs.createWriteStream(options.outFile);
+        out.on('error', reject);
+      }
+      res.on('data', function (c) {
+        if (!out) {
+          data += c;
+          return;
+        }
+        if (!out.write(c)) {
+          res.pause();
+          out.once('drain', function () { res.resume(); });
+        }
+      });
+      res.on('error', function (err) {
+        if (out) out.destroy();
+        reject(err);
+      });
       res.on('end', function () {
         const cookies = res.headers['set-cookie'] || [];
         const cookieList = Array.isArray(cookies) ? cookies : [cookies];
@@ -45,11 +63,20 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
             log('CSRF-Token aktualisiert');
           }
         }
+        if (out) {
+          out.end(function () {
+            resolve({ status: res.statusCode, body: '', size: fs.statSync(options.outFile).size });
+          });
+          return;
+        }
         if (res.statusCode >= 400) reject(new Error('Portal HTTP ' + res.statusCode + ': ' + data.slice(0, 200)));
         else resolve({ status: res.statusCode, body: data });
       });
     });
-    req.on('error', reject);
+    req.on('error', function (err) {
+      if (out) out.destroy();
+      reject(err);
+    });
     req.setTimeout(600000, function () { req.destroy(new Error('Timeout beim Xbox-Portal')); });
     const fileParts = (options && options.files && options.files.length) ? options.files : ((options && options.filePath) ? [{ path: options.filePath, pre: options.pre, post: options.post }] : null);
     if (fileParts) {
@@ -535,14 +562,54 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-async function readFileFull(cfg, folder, pfn, sub, fileName) {
+async function readFileFull(cfg, folder, pfn, sub, fileName, outFile) {
   const kf = folder || 'LocalAppData';
   let sub2 = normalizeDest(sub, false, kf);
   let p = '/api/filesystem/apps/file?knownfolderid=' + enc(kf) + '&filename=' + enc(fileName);
   if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
   if (sub2) p += '&path=' + enc(sub2);
-  const r = await request(cfg, 'GET', p);
+  const r = await request(cfg, 'GET', p, outFile ? { outFile: outFile } : undefined);
+  if (outFile) return { size: r.size, local: outFile };
   return String(r.body || '');
+}
+
+function writeLogSidecars(local, size) {
+  if (size <= 262144) return { tailLocal: null, chunkLocals: [] };
+  const fh = fs.openSync(local, 'r');
+  const chunkLocals = [];
+  let tailLocal = null;
+  try {
+    const tailLength = Math.min(size, 262144);
+    const tail = Buffer.alloc(tailLength);
+    fs.readSync(fh, tail, 0, tailLength, size - tailLength);
+    const newline = tail.indexOf(0x0a);
+    tailLocal = local + '.tail256k.txt';
+    fs.writeFileSync(tailLocal, newline >= 0 ? tail.subarray(newline + 1) : tail);
+    let offset = 0;
+    let index = 0;
+    while (offset < size) {
+      let end = Math.min(offset + 262144, size);
+      if (end < size) {
+        const next = Buffer.alloc(1);
+        while (end > offset) {
+          fs.readSync(fh, next, 0, 1, end);
+          if ((next[0] & 0xC0) !== 0x80) break;
+          end--;
+        }
+      }
+      const length = end - offset;
+      const chunk = Buffer.alloc(length);
+      fs.readSync(fh, chunk, 0, length, offset);
+      const chunkLocal = local + '.chunk' + String(index).padStart(3, '0') + '.txt';
+      fs.writeFileSync(chunkLocal, chunk);
+      chunkLocals.push(chunkLocal);
+      offset = end;
+      index++;
+    }
+  } finally {
+    fs.closeSync(fh);
+  }
+  return { tailLocal: tailLocal, chunkLocals: chunkLocals };
 }
 
 // Logs von der Xbox auf den Homedroid ziehen (Tiramisu/SC-Diagnose).
@@ -596,35 +663,15 @@ async function pullLogs(cfg, pfn, saveRoot) {
   const files = [];
   for (const w of wanted) {
     try {
-      const body = await readFileFull(cfg, 'LocalAppData', pfn, w.sub, w.name);
       const safe = sanitizeName((w.sub ? w.sub.replace(/\//g, '__') + '__' : '') + w.name);
       const local = path.join(outDir, safe);
-      fs.writeFileSync(local, body);
-      let tailLocal = null;
-      const chunkLocals = [];
-      if (body.length > 262144) {
-        const tail = body.slice(-262144);
-        const newline = tail.indexOf('\n');
-        tailLocal = local + '.tail256k.txt';
-        fs.writeFileSync(tailLocal, newline >= 0 ? tail.slice(newline + 1) : tail);
-        log('Log-Tail gesichert: ' + tailLocal);
-        const bytes = Buffer.from(body, 'utf8');
-        let offset = 0;
-        let index = 0;
-        while (offset < bytes.length) {
-          let end = Math.min(offset + 262144, bytes.length);
-          if (end < bytes.length) {
-            while (end > offset && (bytes[end] & 0xC0) === 0x80) end--;
-          }
-          const chunkLocal = local + '.chunk' + String(index).padStart(3, '0') + '.txt';
-          fs.writeFileSync(chunkLocal, bytes.subarray(offset, end));
-          chunkLocals.push(chunkLocal);
-          offset = end;
-          index++;
-        }
-        log('Log-Chunks gesichert: ' + chunkLocals.length + ' -> ' + local + '.chunk*.txt');
+      const downloaded = await readFileFull(cfg, 'LocalAppData', pfn, w.sub, w.name, local);
+      const sidecars = writeLogSidecars(local, downloaded.size);
+      if (sidecars.tailLocal) log('Log-Tail gesichert: ' + sidecars.tailLocal);
+      if (sidecars.chunkLocals.length) {
+        log('Log-Chunks gesichert: ' + sidecars.chunkLocals.length + ' -> ' + local + '.chunk*.txt');
       }
-      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, tailLocal: tailLocal, chunkLocals: chunkLocals, ok: true });
+      files.push({ name: w.name, sub: w.sub || 'LocalState', size: downloaded.size, local: local, tailLocal: sidecars.tailLocal, chunkLocals: sidecars.chunkLocals, ok: true });
       log('Log gesichert: ' + w.name + ' -> ' + local);
     } catch (e) {
       files.push({ name: w.name, sub: w.sub || 'LocalState', error: String((e && e.message) || e), ok: false });
