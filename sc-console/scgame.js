@@ -93,7 +93,16 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // gedreht: in der .40-Runde verschwand logging=debug aus jvm_args (Probe
 // positional vs. arg-spezifisch), exceptions=debug fuer vollstaendige
 // Exception-Events. RUECKBAU, sobald die Front das Jug-Verdaechtigt hat.
-const xlogArgs = '-Xlog:logging=debug:file=Z:/jvm-logging.log -Xlog:all=info:file=Z:/jvm-info.log -Xlog:exceptions=debug:file=Z:/jvm-exceptions.log';
+// Fix 97a (23.12., .61-Runden): Die Beweisluecke der .60/.61-Runden war der
+// -Xlog-File-Writer: Default-Rotation (filecount=1) benoetigt beim 10-MB-
+// Uebergang ein Rename auf Z:, das die VFS-Bruecke nicht hergibt - der
+// Writer stirbt still, ab dann fehlt jede Exception-Spur. ':filecount=0'
+// schaltet die Rotation auf ALLEN Outputs ab (unbegrenztes Wachstum in den
+// Pull-Bucket ist beabsichtigt). exceptions=info reicht fuer jede geworfene
+// Exception mit Stacktrace und haelt das Volumen ueber eine Runde niedrig.
+// HeapDumpOnOutOfMemoryError schreibt bei einem OOM-Kill java_pid*.hprof
+// nach Z:/ mit in den Pull-Bucket.
+const xlogArgs = '-Xlog:logging=debug:file=Z:/jvm-logging.log:filecount=0 -Xlog:all=info:file=Z:/jvm-info.log:filecount=0 -Xlog:exceptions=info:file=Z:/jvm-exceptions.log:filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
 function buildArgs(mode) {
   if (mode === 'version') {
     // Fix-55-Sonde (22.12.): Die .41-Runde bewies die Ursache: 'Error occurred
