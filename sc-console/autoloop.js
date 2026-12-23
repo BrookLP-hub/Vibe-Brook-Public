@@ -21,6 +21,10 @@ const FIX88_MARKER_SETS = [
   ['sdl-input-sync', /sync: SetEvent|ole: CoCreateInstance|dinput8: CoCreateInstance/, 12]
 ];
 
+const FIX89_MARKER_SETS = [
+  ['fix89-setupdi', /fix89: SetupDi(?:GetClassDevsW|EnumDeviceInfo|DestroyDeviceInfoList)\.(?:entry|return)/, 64]
+];
+
 function log(msg) { console.log(new Date().toISOString(), '[autoloop]', msg); }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -439,6 +443,7 @@ module.exports = function start(ctx) {
           const allLines = fullLog.split(/\r?\n/);
           const markerSets = [
             ...FIX88_MARKER_SETS,
+            ...FIX89_MARKER_SETS,
             ['commandline', /strtrace: GetCommandLineW/, 6],
             ['xlog-args', /-Xlog/, 6],
             ['guest-stdio', /guest stdio:/, 6],
@@ -632,3 +637,4 @@ module.exports = function start(ctx) {
 };
 
 module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
+module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
