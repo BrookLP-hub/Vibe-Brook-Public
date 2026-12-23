@@ -153,6 +153,18 @@ async function oneShotLogPull(ctx) {
   return { skipped: false, pfn: pfn, pulled: pulled };
 }
 
+// Fix 92 (SC logs): Severed Chains bricht sonst beim GameEngine-Start mit
+// java.nio.file.NoSuchFileException: .\mods ab (CRASHLOG der .55-Runde
+// 04:44:11: GameEngine.start -> ModManager.findMods oeffnet .\mods). Der
+// Modloader verlangt das Verzeichnis auch ohne Mods - es muss also ein
+// leeres Platzhalter-Verzeichnis mit den Startdateien auf die Box.
+function ensureModsPlaceholder(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const keep = path.join(dir, '.keep');
+  if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
+  return keep;
+}
+
 module.exports = function start(ctx) {
   const persistDir = ctx.persistDir || __dirname;
   const xbox = ctx.xboxApi;
@@ -344,6 +356,10 @@ module.exports = function start(ctx) {
         fs.writeFileSync(exeLocal, scgame.exe);
         fs.writeFileSync(argsLocal, scgame.buildArgs('full'));
         fs.writeFileSync(launchLocal, scgame.launchContent);
+        // Fix 92 (SC logs): mods-Platzhalter mitpushen (s.o.).
+        const modsLocal = ensureModsPlaceholder(path.join(dlDir, 'sc-mods', 'mods'));
+        await xbox.pushPath(xboxCfg(), path.dirname(modsLocal), pfn, destDir, false, 'LocalAppData');
+        lines.push('Mods-Verzeichnis gepusht (' + destDir + '/mods).');
         const destDir = 'games/' + state.game;
         await xbox.pushPath(xboxCfg(), exeLocal, pfn, destDir, false, 'LocalAppData');
         await xbox.pushPath(xboxCfg(), argsLocal, pfn, destDir, false, 'LocalAppData');
@@ -651,6 +667,24 @@ module.exports = function start(ctx) {
       .catch(function (e) { log('Einmal-Log-Pull fehlgeschlagen: ' + ((e && e.message) || e)); });
   }, ctx.oneShotLogPullDelayMs || 60000);
 
+  // Fix 92 (SC logs): Einmal-Runde nach diesem Deploy - sie pusht den
+  // mods-Platzhalter und validiert sofort, dass der NoSuchFileException-
+  // Abbruch weg ist, ohne auf das naechste Tiramisu-Release zu warten.
+  setTimeout(function () {
+    try {
+      const s = readState();
+      if (s && !s.oneShotModsRoundDone) {
+        s.oneShotModsRoundDone = true;
+        writeState(s);
+        api.runAndNotify('Fix 92 mods-Verzeichnis, Einmal-Runde').catch(function (e) {
+          log('Fix-92-Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
+        });
+      }
+    } catch (e2) {
+      log('Fix-92-Einmal-Runden-Trigger fehlgeschlagen: ' + ((e2 && e2.message) || e2));
+    }
+  }, ctx.oneShotModsRoundDelayMs || 90000);
+
   const api = {
     runRound: runRound,
     runAndNotify: async function (reason) {
@@ -682,3 +716,4 @@ module.exports = function start(ctx) {
 module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
 module.exports.oneShotLogPull = oneShotLogPull;
+module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
