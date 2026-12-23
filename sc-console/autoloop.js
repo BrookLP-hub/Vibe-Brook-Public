@@ -182,6 +182,7 @@ async function oneShotExistingFiles(ctx) {
   const versionedFallback = s.installedVersion ? 'Xan.Tiramisu_' + s.installedVersion + '_x64__x81jywntpvgne' : '';
   pfn = pfn || s.packageFallback || versionedFallback || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
   const dest = 'games/' + (s.game || 'severedchains');
+  const overlayDest = 'drive_c/_z_write';
   log('Existing-Files: verwende Paket ' + pfn);
   try { await xbox.killApp(xboxCfg, pfn); }
   catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
@@ -189,17 +190,29 @@ async function oneShotExistingFiles(ctx) {
   log('Existing-Files: push JAR nach ' + dest);
   await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');
   log('Existing-Files: JAR gepusht, lese config.conf');
-  const currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, dest, 'config.conf');
+  let currentConfig = null;
+  let configSource = overlayDest;
+  try {
+    currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, overlayDest, 'config.conf');
+  } catch (overlayError) {
+    configSource = dest;
+    try {
+      currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, dest, 'config.conf');
+    } catch (baseError) {
+      throw new Error('config.conf weder im Overlay noch im Spielroot lesbar: ' + String((baseError && baseError.message) || baseError));
+    }
+  }
   if (typeof currentConfig !== 'string') throw new Error('config.conf konnte nicht gelesen werden');
+  log('Existing-Files: Config-Quelle ' + configSource + ', Ziel ' + overlayDest);
   const downloadDir = path.join(persistDir, 'autoloop-downloads');
   fs.mkdirSync(downloadDir, { recursive: true });
   const localConfig = path.join(downloadDir, 'config.conf');
   fs.writeFileSync(localConfig, gameArtifact.withExistingFilesEnabled(currentConfig));
-  await xbox.pushPath(xboxCfg, localConfig, pfn, dest, false, 'LocalAppData');
+  await xbox.pushPath(xboxCfg, localConfig, pfn, overlayDest, false, 'LocalAppData');
   log('Existing-Files: aktualisierte Config gepusht');
   s.oneShotExistingFilesDone = true;
   fs.writeFileSync(statePath, JSON.stringify(s, null, 2));
-  return { skipped: false, pfn: pfn, jar: jar, config: localConfig };
+  return { skipped: false, pfn: pfn, jar: jar, config: localConfig, configSource: configSource, configDest: overlayDest };
 }
 
 // Fix 92d (SC logs): dlDir liegt auf dem Phone-Speicher und ueberlebt
