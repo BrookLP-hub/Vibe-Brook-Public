@@ -45,9 +45,11 @@ aus: Tiramisu stoppen, JAR nach `games/severedchains` pushen, die vorhandene
 `config.conf` zuerst im `drive_c/_z_write`-Overlay und sonst im Spielroot lesen,
 ausschliesslich `use_existing_files=true` aendern oder ergaenzen und die Config
 ins Overlay zurueckpushen. Das Overlay hat beim Lesen ueber `Z:` Vorrang. Erst danach
-startet die normale Runde. Der Flag `oneShotExistingFilesDone` verhindert eine
-Wiederholung. Ist die vorhandene Config an beiden Orten unlesbar, wird keine
-Runde gestartet.
+startet die normale Runde. Vorher prueft eine Metadatenabfrage in Base und
+Overlay, ob `files/SECT/DRGN22.BIN/1104/6` als File existiert; fehlt sie, bricht
+der Start mit den gelisteten Metadaten ab. Der Flag
+`oneShotExistingFilesValidatedDone` verhindert eine Wiederholung. Ist die
+vorhandene Config an beiden Orten unlesbar, wird ebenfalls keine Runde gestartet.
 
 Voraussetzung bleibt der vollstaendige entpackte `files`-Baum insbesondere mit
 `files/SECT/DRGN22.BIN/1104/6`. Im Log muss `Using existing files ... skipping
