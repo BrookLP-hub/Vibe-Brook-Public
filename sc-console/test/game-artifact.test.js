@@ -31,3 +31,16 @@ test('staging is a no-op when the optional JAR is absent', function (t) {
   assert.equal(gameArtifact.stageExistingFilesJar(romDir, path.join(dir, 'missing')), null);
   assert.equal(fs.existsSync(romDir), false);
 });
+
+test('existing-files config merge preserves all other settings', function () {
+  const current = '# game config\nwindow_width=1280\nuse_existing_files=false\nlow_memory_unpacker=true\n';
+  const updated = gameArtifact.withExistingFilesEnabled(current);
+
+  assert.equal(updated, '# game config\nwindow_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
+});
+
+test('existing-files config merge appends a missing property', function () {
+  const updated = gameArtifact.withExistingFilesEnabled('window_height=720\n');
+
+  assert.equal(updated, 'window_height=720\nuse_existing_files=true\n');
+});

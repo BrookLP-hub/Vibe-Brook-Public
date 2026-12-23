@@ -38,18 +38,19 @@ er dort direkt als Push-Quelle sichtbar.
 SHA-256 des enthaltenen JAR:
 `f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a`.
 
-### Auf der Xbox aktivieren
+### Automatische Xbox-Testrunde
 
-1. Den vollstaendigen entpackten `files`-Baum behalten; er muss insbesondere
-   `files/SECT/DRGN22.BIN/1104/6` enthalten.
-2. In sc-console die Quelle aktualisieren, den bereitgestellten JAR waehlen und
-   nach `games/severedchains` pushen. Eine Classpath-Aenderung ist nicht noetig.
-3. Die vorhandene `config.conf` lesen, ausschliesslich
-   `use_existing_files=true` ergaenzen und die aktualisierte Datei wieder nach
-   `games/severedchains` pushen. So bleiben bestehende Einstellungen erhalten.
-4. Eine Runde starten. Im Log muss `Using existing files ... skipping ISO
-   unpacking` erscheinen; danach muss `ScriptPatcher` ueber die bisherige
-   `backupFile`-Fehlerstelle hinauslaufen.
+Nach einem Redeploy fuehrt `oneShotExistingFiles` die Testvorbereitung selbst
+aus: Tiramisu stoppen, JAR nach `games/severedchains` pushen, die vorhandene
+`config.conf` lesen, ausschliesslich `use_existing_files=true` aendern oder
+ergaenzen und die Config zurueckpushen. Erst danach startet die normale Runde.
+Der Flag `oneShotExistingFilesDone` verhindert eine Wiederholung. Schlägt das
+Lesen der vorhandenen Config fehl, wird keine Runde gestartet.
+
+Voraussetzung bleibt der vollstaendige entpackte `files`-Baum insbesondere mit
+`files/SECT/DRGN22.BIN/1104/6`. Im Log muss `Using existing files ... skipping
+ISO unpacking` erscheinen; danach muss `ScriptPatcher` ueber die bisherige
+`backupFile`-Fehlerstelle hinauslaufen.
 
 Es werden keine ISOs oder entpackten Spieldateien committed. Der Engine-JAR ist
 als ausfuehrbarer Test-Build unter `sc-console/artifacts/` enthalten.
