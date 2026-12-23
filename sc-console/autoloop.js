@@ -122,6 +122,37 @@ function tailText(file, bytes) {
   } catch (e) { return ''; }
 }
 
+// Fix 91 (SC logs): Einmal-Log-Pull OHNE Runde. Der Beweis-Pull der
+// vorhandenen Session (kein Reinstall, kein App-Start, keine Spielrunde,
+// Aequivalent zu GET /api/xbox/logs?package=...) laeuft beim Dienst-Start
+// genau einmal: Paket-Vollname von der Konsole lesen, pullLogs ausfuehren,
+// oneShotLogPullDone persistieren - damit disarmiert sich der Trigger
+// selbst (wie oneShot52bDone) und stoesst bei kuenftigen Restarts nicht
+// erneut an.
+async function oneShotLogPull(ctx) {
+  const xbox = ctx.xboxApi;
+  const xboxCfg = ctx.xboxCfg || {};
+  const statePath = path.join(ctx.persistDir || __dirname, 'autoloop.json');
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
+  catch (e) { s = {}; }
+  if (s.oneShotLogPullDone) return { skipped: true };
+  if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
+  let pfn = '';
+  try {
+    const res = await xbox.listApps(xboxCfg);
+    const apps = (res && res.apps) || [];
+    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    pfn = (app && app.fullName) || '';
+  } catch (e) { log('Einmal-Log-Pull: findTiramisuApp fehlgeschlagen (' + String((e && e.message) || e).slice(0, 130) + ') - nutze Fallback.'); }
+  pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
+  const pulled = await xbox.pullLogs(xboxCfg, pfn, s.saveRoot);
+  s.oneShotLogPullDone = true;
+  try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
+  catch (e) { log('Einmal-Log-Pull: Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
+  return { skipped: false, pfn: pfn, pulled: pulled };
+}
+
 module.exports = function start(ctx) {
   const persistDir = ctx.persistDir || __dirname;
   const xbox = ctx.xboxApi;
@@ -608,6 +639,18 @@ module.exports = function start(ctx) {
     }
   }, 45000);
 
+  // Fix 91 (SC logs): Beweis-Log-Pull der installierten Session ohne Runde
+  // (der Dienst-Start ist hier der Trigger - HTTP-Aufruf von aussen nicht
+  // immer verfuegbar). Delay via ctx.oneShotLogPullDelayMs ueberschreibbar.
+  setTimeout(function () {
+    oneShotLogPull({ persistDir: persistDir, xboxApi: xbox, xboxCfg: xboxCfg() })
+      .then(function (r) {
+        if (r && r.skipped) return;
+        log('Einmal-Log-Pull (' + ((r && r.pfn) || '?') + '): ' + ((r && r.pulled && r.pulled.message) || 'ok'));
+      })
+      .catch(function (e) { log('Einmal-Log-Pull fehlgeschlagen: ' + ((e && e.message) || e)); });
+  }, ctx.oneShotLogPullDelayMs || 60000);
+
   const api = {
     runRound: runRound,
     runAndNotify: async function (reason) {
@@ -638,3 +681,4 @@ module.exports = function start(ctx) {
 
 module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
+module.exports.oneShotLogPull = oneShotLogPull;
