@@ -16,6 +16,11 @@ const https = require('https');
 const path = require('path');
 const scgame = require('./scgame');
 
+const FIX88_MARKER_SETS = [
+  ['fix88-direct', /fix88: (?:SetEvent|CoCreateInstance|DirectInput8)/, 48],
+  ['sdl-input-sync', /sync: SetEvent|ole: CoCreateInstance|dinput8: CoCreateInstance/, 12]
+];
+
 function log(msg) { console.log(new Date().toISOString(), '[autoloop]', msg); }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -433,6 +438,7 @@ module.exports = function start(ctx) {
           const fullLog = fs.readFileSync(tlogLocal.local, 'utf8');
           const allLines = fullLog.split(/\r?\n/);
           const markerSets = [
+            ...FIX88_MARKER_SETS,
             ['commandline', /strtrace: GetCommandLineW/, 6],
             ['xlog-args', /-Xlog/, 6],
             ['guest-stdio', /guest stdio:/, 6],
@@ -624,3 +630,5 @@ module.exports = function start(ctx) {
   };
   return api;
 };
+
+module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
