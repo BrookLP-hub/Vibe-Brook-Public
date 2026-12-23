@@ -166,6 +166,57 @@ function ensureModsPlaceholder(dir) {
   return keep;
 }
 
+// Fix 92e (SC logs): Diagnose-Einmal-Job. Drei Runden mods-Push per
+// WDP-ZIP meldeten Erfolg, aber Browse blieb bei 23 Eintraegen - weder
+// mods-Ordner noch mods.zip tauchten in games/severedchains auf. Statt
+// weiterer blinder Versuche: Game-Root KOMPLETT listen (nur das erste
+// Item landet im Pull-Browse-Log), dann einen Plain-File-Upload direkt
+// nach games/severedchains/mods probieren (WDP legt die Pfad-Komponente
+// moeglicherweise selbst an) und erneut listen. Alles im Dienst-Log.
+async function oneShotModsDiag(ctx) {
+  const xbox = ctx.xboxApi;
+  const xboxCfg = ctx.xboxCfg || {};
+  const statePath = path.join(ctx.persistDir || __dirname, 'autoloop.json');
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
+  catch (e) { s = {}; }
+  if (s.oneShotModsDiagDone) return { skipped: true };
+  if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
+  const game = s.game || 'severedchains';
+  const destRoot = 'games/' + game;
+  let pfn = '';
+  try {
+    const res = await xbox.listApps(xboxCfg);
+    const apps = (res && res.apps) || [];
+    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    pfn = (app && app.fullName) || '';
+  } catch (e) {}
+  pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
+  const listing = async function (tag) {
+    try {
+      const res = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, destRoot);
+      const arr = Array.isArray(res) ? res : ((res && (res.items || res.files || res.Entries)) || []);
+      log('ModsDiag [' + tag + '] ' + destRoot + ': ' + arr.map(function (e2) { return String((e2 && (e2.name || e2.Name || e2.Id)) || '?') + (Number(e2 && e2.type !== undefined ? e2.type : (e2 && e2.Type)) === 32 ? '' : '/'); }).join(', '));
+    } catch (e) { log('ModsDiag [' + tag + '] listFiles fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 200)); }
+  };
+  await listing('vorher');
+  const placeholder = path.join(ctx.persistDir || __dirname, 'mods-diag-placeholder.txt');
+  fs.writeFileSync(placeholder, 'Severed Chains mods placeholder (Fix 92e Diagnose). Die Datei kann geloescht werden.\n');
+  try {
+    const r = await xbox.pushPath(xboxCfg, placeholder, pfn, destRoot + '/mods', false, 'LocalAppData');
+    log('ModsDiag Plain-File-Push nach ' + destRoot + '/mods: ' + String((r && r.message) || 'ok'));
+  } catch (e) {
+    log('ModsDiag Plain-File-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 300));
+  }
+  await listing('nachher');
+  try { await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, destRoot + '/mods'); log('ModsDiag: ' + destRoot + '/mods ist browse-bar.'); }
+  catch (e) { log('ModsDiag: Browse ' + destRoot + '/mods fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 200)); }
+  s.oneShotModsDiagDone = true;
+  try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
+  catch (e) { log('ModsDiag: Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
+  return { skipped: false, pfn: pfn };
+}
+
 module.exports = function start(ctx) {
   const persistDir = ctx.persistDir || __dirname;
   const xbox = ctx.xboxApi;
@@ -672,14 +723,22 @@ module.exports = function start(ctx) {
       .catch(function (e) { log('Einmal-Log-Pull fehlgeschlagen: ' + ((e && e.message) || e)); });
   }, ctx.oneShotLogPullDelayMs || 60000);
 
+  // Fix 92e (SC logs): Diagnose VOR der Einmal-Runde laufen lassen (20 s
+  // nach Start; die Runde kommt erst bei 90 s).
+  setTimeout(function () {
+    oneShotModsDiag({ persistDir: persistDir, xboxApi: xbox, xboxCfg: xboxCfg() })
+      .then(function (r) { if (!r || !r.skipped) log('ModsDiag abgeschlossen (' + ((r && r.pfn) || '?') + ').'); })
+      .catch(function (e) { log('ModsDiag fehlgeschlagen: ' + ((e && e.message) || e)); });
+  }, ctx.oneShotModsDiagDelayMs || 20000);
+
   // Fix 92b (SC logs): Einmal-Runde nach diesem Deploy (neuer Flag-Name:
   // der 92-Vorlauf verbrannte sich mit einer Runde, deren mods-Push am
   // TDZ-Fehler scheiterte).
   setTimeout(function () {
     try {
       const s = readState();
-      if (s && !s.oneShotModsCleanRoundDone) {
-        s.oneShotModsCleanRoundDone = true;
+      if (s && !s.oneShotModsDiagRoundDone) {
+        s.oneShotModsDiagRoundDone = true;
         writeState(s);
         api.runAndNotify('Fix 92 mods-Verzeichnis, Einmal-Runde').catch(function (e) {
           log('Fix-92-Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
@@ -722,3 +781,4 @@ module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
 module.exports.oneShotLogPull = oneShotLogPull;
 module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
+module.exports.oneShotModsDiag = oneShotModsDiag;
