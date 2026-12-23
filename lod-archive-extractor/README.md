@@ -41,31 +41,23 @@ node lod-archive-extractor/cli.js \
   --list
 ```
 
-## Erste Disc entpacken
+## Disc auf dem Homedroid starten
+
+Aus dem Repository-Root genügt ein kurzer Befehl:
 
 ```bash
-NODE_MAX_OLD_SPACE_SIZE=64 node lod-archive-extractor/cli.js \
-  --input-dir "/storage/emulated/0/Roms/TloD roms" \
-  --output-dir "/storage/emulated/0/Roms/TloD unpacked" \
-  --only "Disc 1" \
-  --reserve-mb 1024 \
-  --max-rss-mb 256 \
-  --max-file-mb 2048
+sh lod-archive-extractor/run-disc.sh 1
 ```
 
-Danach dieselbe Befehlsform mit `--only "Disc 2"`, `--only "Disc 3"` und `--only "Disc 4"`. Ohne `--only` werden alle gefundenen Images sortiert und strikt nacheinander verarbeitet.
-
-## Nach einem Abbruch fortsetzen
+Für die anderen Discs die Nummer ändern:
 
 ```bash
-NODE_MAX_OLD_SPACE_SIZE=64 node lod-archive-extractor/cli.js \
-  --input-dir "/storage/emulated/0/Roms/TloD roms" \
-  --output-dir "/storage/emulated/0/Roms/TloD unpacked" \
-  --only "Disc 1" \
-  --resume
+sh lod-archive-extractor/run-disc.sh 2
+sh lod-archive-extractor/run-disc.sh 3
+sh lod-archive-extractor/run-disc.sh 4
 ```
 
-Vollständige Zieldateien werden übersprungen. Eine `.part`-Datei wird neu geschrieben; bei Archiven bleiben die gepackte Quelle und das partielle Zielverzeichnis für den Resume erhalten. Marker werden erst nach erfolgreicher Verarbeitung entfernt.
+Das Skript prüft Node, `cli.js` und den ROM-Ordner, setzt einen 64-MiB-Node-Heap sowie 256 MiB RSS-Limit und 1 GiB Speicherreserve und verwendet automatisch `--resume`. Vollständige Zieldateien werden übersprungen; eine `.part`-Datei wird neu geschrieben. Archiv-Quellen und partielle Zielverzeichnisse bleiben nach einem Fehler für den Resume erhalten und werden erst nach erfolgreicher Verarbeitung aufgeräumt.
 
 ## RAM- und Speicherschutz
 
