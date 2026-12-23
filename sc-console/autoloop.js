@@ -163,11 +163,11 @@ async function oneShotLogPull(ctx) {
 async function existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest) {
   const parent = 'files/SECT/DRGN22.BIN/1104';
   const result = {};
-  for (const entry of [{ label: 'base', sub: dest + '/' + parent }, { label: 'overlay', sub: overlayDest + '/' + parent }]) {
+  async function listMetadata(sub) {
     try {
-      const listing = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, entry.sub);
+      const listing = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, sub);
       const items = (listing && (listing.items || listing.files || listing.Entries)) || (Array.isArray(listing) ? listing : []);
-      result[entry.label] = items.map(function (item) {
+      return items.map(function (item) {
         return {
           name: String((item && (item.Name || item.name || item.FileName)) || ''),
           type: item && (item.Type !== undefined ? item.Type : item.type),
@@ -175,7 +175,14 @@ async function existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest) {
         };
       });
     } catch (e) {
-      result[entry.label] = { error: String((e && e.message) || e) };
+      return { error: String((e && e.message) || e) };
+    }
+  }
+  for (const entry of [{ label: 'base', root: dest }, { label: 'overlay', root: overlayDest }]) {
+    result[entry.label] = await listMetadata(entry.root + '/' + parent);
+    result[entry.label + 'Parents'] = {};
+    for (const ancestor of ['files', 'files/SECT', 'files/SECT/DRGN22.BIN']) {
+      result[entry.label + 'Parents'][ancestor] = await listMetadata(entry.root + '/' + ancestor);
     }
   }
   return result;
@@ -218,9 +225,9 @@ async function oneShotExistingFiles(ctx) {
   catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
   await sleep(ctx.appStopDelayMs === undefined ? 3000 : ctx.appStopDelayMs);
   const metadata = await existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest);
-  log('Existing-Files: DRGN22-Metadaten ' + JSON.stringify(metadata).slice(0, 4000));
+  log('Existing-Files: DRGN22-Metadaten ' + JSON.stringify(metadata).slice(0, 12000));
   if (!existingFilesMetadataHasScript(metadata)) {
-    throw new Error('Pflichtdatei files/SECT/DRGN22.BIN/1104/6 fehlt oder ist kein File: ' + JSON.stringify(metadata).slice(0, 4000));
+    throw new Error('Pflichtdatei files/SECT/DRGN22.BIN/1104/6 fehlt oder ist kein File: ' + JSON.stringify(metadata).slice(0, 12000));
   }
   log('Existing-Files: push JAR nach ' + dest);
   await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');

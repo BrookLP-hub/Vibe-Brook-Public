@@ -100,9 +100,16 @@ test('one-shot reads a base config when the overlay is absent and writes the ove
 
 test('one-shot aborts before pushes when the required script is missing', async function (t) {
   const fixture = makeContext(t, 'use_existing_files=false\n');
-  fixture.ctx.xboxApi.listFiles = async function () { return { items: [] }; };
+  const paths = [];
+  fixture.ctx.xboxApi.listFiles = async function (cfg, folder, pfn, sub) {
+    paths.push(sub);
+    return { items: [] };
+  };
 
   await assert.rejects(autoloop.oneShotExistingFiles(fixture.ctx), /Pflichtdatei.*fehlt/);
   assert.equal(fixture.pushes.length, 0);
   assert.equal(fs.existsSync(path.join(fixture.dir, 'autoloop.json')), false);
+  assert.ok(paths.includes('games/severedchains/files'));
+  assert.ok(paths.includes('games/severedchains/files/SECT/DRGN22.BIN'));
+  assert.ok(paths.includes('drive_c/_z_write/files/SECT'));
 });
