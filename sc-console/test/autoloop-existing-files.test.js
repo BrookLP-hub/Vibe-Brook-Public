@@ -63,3 +63,14 @@ test('one-shot does not push a replacement config when the existing config canno
   assert.equal(fixture.pushes.length, 1);
   assert.equal(fs.existsSync(path.join(fixture.dir, 'autoloop.json')), false);
 });
+
+test('one-shot uses the installed version in the package fallback', async function (t) {
+  const fixture = makeContext(t, 'use_existing_files=false\n');
+  fixture.ctx.xboxApi.listApps = async function () { return { apps: [] }; };
+  fs.writeFileSync(path.join(fixture.dir, 'autoloop.json'), JSON.stringify({ installedVersion: '0.2.54.62' }));
+
+  const result = await autoloop.oneShotExistingFiles(fixture.ctx);
+
+  assert.equal(result.pfn, 'Xan.Tiramisu_0.2.54.62_x64__x81jywntpvgne');
+  assert.equal(fixture.pushes[0].pfn, result.pfn);
+});
