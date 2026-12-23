@@ -160,6 +160,36 @@ async function oneShotLogPull(ctx) {
   return { skipped: false, pfn: pfn, pulled: pulled };
 }
 
+async function existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest) {
+  const parent = 'files/SECT/DRGN22.BIN/1104';
+  const result = {};
+  for (const entry of [{ label: 'base', sub: dest + '/' + parent }, { label: 'overlay', sub: overlayDest + '/' + parent }]) {
+    try {
+      const listing = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, entry.sub);
+      const items = (listing && (listing.items || listing.files || listing.Entries)) || (Array.isArray(listing) ? listing : []);
+      result[entry.label] = items.map(function (item) {
+        return {
+          name: String((item && (item.Name || item.name || item.FileName)) || ''),
+          type: item && (item.Type !== undefined ? item.Type : item.type),
+          size: item && (item.FileSize !== undefined ? item.FileSize : item.Size)
+        };
+      });
+    } catch (e) {
+      result[entry.label] = { error: String((e && e.message) || e) };
+    }
+  }
+  return result;
+}
+
+function existingFilesMetadataHasScript(metadata) {
+  return ['base', 'overlay'].some(function (key) {
+    const entries = metadata[key];
+    return Array.isArray(entries) && entries.some(function (entry) {
+      return entry.name === '6' && (Number(entry.type) === 32 || (entry.size !== undefined && entry.size !== null && Number(entry.type) !== 16));
+    });
+  });
+}
+
 async function oneShotExistingFiles(ctx) {
   const xbox = ctx.xboxApi;
   const xboxCfg = ctx.xboxCfg || {};
@@ -168,7 +198,7 @@ async function oneShotExistingFiles(ctx) {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
   catch (e) { s = {}; }
-  if (s.oneShotExistingFilesDone) return { skipped: true };
+  if (s.oneShotExistingFilesValidatedDone) return { skipped: true };
   if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
   const jar = gameArtifact.getExistingFilesJar(xboxCfg.romDir || '/storage/emulated/0/Roms');
   if (!jar) throw new Error('Existing-Files-JAR fehlt im ROM-Ordner');
@@ -187,6 +217,11 @@ async function oneShotExistingFiles(ctx) {
   try { await xbox.killApp(xboxCfg, pfn); }
   catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
   await sleep(ctx.appStopDelayMs === undefined ? 3000 : ctx.appStopDelayMs);
+  const metadata = await existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest);
+  log('Existing-Files: DRGN22-Metadaten ' + JSON.stringify(metadata).slice(0, 4000));
+  if (!existingFilesMetadataHasScript(metadata)) {
+    throw new Error('Pflichtdatei files/SECT/DRGN22.BIN/1104/6 fehlt oder ist kein File: ' + JSON.stringify(metadata).slice(0, 4000));
+  }
   log('Existing-Files: push JAR nach ' + dest);
   await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');
   log('Existing-Files: JAR gepusht, lese config.conf');
@@ -210,7 +245,7 @@ async function oneShotExistingFiles(ctx) {
   fs.writeFileSync(localConfig, gameArtifact.withExistingFilesEnabled(currentConfig));
   await xbox.pushPath(xboxCfg, localConfig, pfn, overlayDest, false, 'LocalAppData');
   log('Existing-Files: aktualisierte Config gepusht');
-  s.oneShotExistingFilesDone = true;
+  s.oneShotExistingFilesValidatedDone = true;
   fs.writeFileSync(statePath, JSON.stringify(s, null, 2));
   return { skipped: false, pfn: pfn, jar: jar, config: localConfig, configSource: configSource, configDest: overlayDest };
 }

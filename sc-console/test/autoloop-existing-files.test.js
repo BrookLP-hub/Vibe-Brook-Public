@@ -21,6 +21,9 @@ function makeContext(t, configText) {
       return { apps: [{ fullName: 'Xan.Tiramisu_0.2.54.62_x64__x81jywntpvgne', familyName: 'Xan.Tiramisu_x81jywntpvgne' }] };
     },
     killApp: async function () { return { ok: true }; },
+    listFiles: async function () {
+      return { items: [{ Name: '6', Type: 32, FileSize: 123 }] };
+    },
     pushPath: async function (cfg, source, pfn, dest) {
       pushes.push({ source: source, pfn: pfn, dest: dest });
       return { ok: true };
@@ -50,7 +53,7 @@ test('one-shot pushes the JAR and merged config before the round', async functio
   const pushedConfig = fs.readFileSync(fixture.pushes[1].source, 'utf8');
   assert.equal(pushedConfig, 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
   const state = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'autoloop.json'), 'utf8'));
-  assert.equal(state.oneShotExistingFilesDone, true);
+  assert.equal(state.oneShotExistingFilesValidatedDone, true);
 
   const second = await autoloop.oneShotExistingFiles(fixture.ctx);
   assert.equal(second.skipped, true);
@@ -93,4 +96,13 @@ test('one-shot reads a base config when the overlay is absent and writes the ove
   assert.equal(result.configDest, 'drive_c/_z_write');
   assert.equal(fixture.pushes[1].dest, 'drive_c/_z_write');
   assert.equal(fs.readFileSync(fixture.pushes[1].source, 'utf8'), 'window_width=1280\nuse_existing_files=true\n');
+});
+
+test('one-shot aborts before pushes when the required script is missing', async function (t) {
+  const fixture = makeContext(t, 'use_existing_files=false\n');
+  fixture.ctx.xboxApi.listFiles = async function () { return { items: [] }; };
+
+  await assert.rejects(autoloop.oneShotExistingFiles(fixture.ctx), /Pflichtdatei.*fehlt/);
+  assert.equal(fixture.pushes.length, 0);
+  assert.equal(fs.existsSync(path.join(fixture.dir, 'autoloop.json')), false);
 });
