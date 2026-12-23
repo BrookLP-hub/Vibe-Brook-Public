@@ -1,0 +1,55 @@
+# Severed-Chains-Patches
+
+## Vorhandene `files` direkt verwenden
+
+`severed-chains-use-existing-files.patch` basiert exklusiv auf dem upstream-Commit
+`ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb` aus
+`Legend-of-Dragoon-Modding/Severed-Chains`.
+
+Der Patch ergaenzt die Config-Option `use_existing_files` mit Standardwert `false`.
+Bei `true` kehrt `Unpacker.unpack()` vor dem Anlegen des ISO-Verzeichnisses, der
+Versionspruefung und jedem ISO-Zugriff zurück. `ScriptPatcher.apply()` bleibt
+unveraendert. Ohne die Option laeuft der bisherige ISO-Unpacker weiter.
+
+### Anwenden und bauen
+
+Java 25 ist erforderlich.
+
+```bash
+git clone https://github.com/Legend-of-Dragoon-Modding/Severed-Chains.git
+cd Severed-Chains
+git checkout ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb
+git apply /pfad/zu/sc-console/patches/severed-chains-use-existing-files.patch
+GITHUB_SHA=ab5dfe5-existing-files ./gradlew build -Pos=windows -Parch=x86_64
+```
+
+Das Spiel-JAR liegt danach unter
+`build/libs/lod-game-ab5dfe5-existing-files.jar`. Fuer den enthaltenen Testbuild
+wurden zusaetzlich `BUILD=1816`, `HASH=ab5dfe5-existing-files` und
+`CHANNEL=release` gesetzt; `TIMESTAMP=null` kennzeichnet den Custom-Build.
+
+### Auf dem Homedroid bereitstellen
+
+Der fertige Drop-in-JAR liegt unter `sc-console/artifacts/` und hat denselben
+Dateinamen wie der bisherige Classpath-Eintrag. Beim Start von sc-console kopiert
+`game-artifact.js` ihn in den konfigurierten ROM-Ordner. Nach einem Redeploy ist
+er dort direkt als Push-Quelle sichtbar.
+
+SHA-256 des enthaltenen JAR:
+`f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a`.
+
+### Auf der Xbox aktivieren
+
+1. Den vollstaendigen entpackten `files`-Baum behalten; er muss insbesondere
+   `files/SECT/DRGN22.BIN/1104/6` enthalten.
+2. In sc-console die Quelle aktualisieren, den bereitgestellten JAR waehlen und
+   nach `games/severedchains` pushen. Eine Classpath-Aenderung ist nicht noetig.
+3. Die vorhandene `config.conf` lesen, ausschliesslich
+   `use_existing_files=true` ergaenzen und die aktualisierte Datei wieder nach
+   `games/severedchains` pushen. So bleiben bestehende Einstellungen erhalten.
+4. Eine Runde starten. Im Log muss `Using existing files ... skipping ISO
+   unpacking` erscheinen; danach muss `ScriptPatcher` ueber die bisherige
+   `backupFile`-Fehlerstelle hinauslaufen.
+
+Es werden keine ISOs oder entpackten Spieldateien committed. Der Engine-JAR ist
+als ausfuehrbarer Test-Build unter `sc-console/artifacts/` enthalten.

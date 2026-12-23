@@ -1,0 +1,120 @@
+diff --git a/src/main/java/legend/core/Config.java b/src/main/java/legend/core/Config.java
+index 93a52bb..24bbe42 100644
+--- a/src/main/java/legend/core/Config.java
++++ b/src/main/java/legend/core/Config.java
+@@ -31,6 +31,7 @@ public final class Config {
+ 
+   static {
+     properties.setProperty("low_memory_unpacker", "false");
++    properties.setProperty("use_existing_files", "false");
+     properties.setProperty("last_config_preset", "");
+     properties.setProperty("window_width", "960");
+     properties.setProperty("window_height", "720");
+@@ -61,6 +62,14 @@ public final class Config {
+     properties.setProperty("low_memory_unpacker", "true");
+   }
+ 
++  public static boolean useExistingFiles() {
++    return readBool("use_existing_files", false);
++  }
++
++  public static void setUseExistingFiles(final boolean enabled) {
++    properties.setProperty("use_existing_files", String.valueOf(enabled));
++  }
++
+   public static String getLastConfigPreset() {
+     return properties.getProperty("last_config_preset");
+   }
+diff --git a/src/main/java/legend/game/unpacker/Unpacker.java b/src/main/java/legend/game/unpacker/Unpacker.java
+index beb4e5a..2a185ea 100644
+--- a/src/main/java/legend/game/unpacker/Unpacker.java
++++ b/src/main/java/legend/game/unpacker/Unpacker.java
+@@ -143,6 +143,12 @@ public final class Unpacker {
+   }
+ 
+   public static void unpack() throws UnpackerException {
++    if(Config.useExistingFiles()) {
++      LOGGER.info("Using existing files in %s; skipping ISO unpacking", ROOT.toAbsolutePath());
++      statusListener.accept("");
++      return;
++    }
++
+     try {
+       Files.createDirectories(ROOT);
+       Files.createDirectories(Path.of("./isos"));
+diff --git a/src/test/java/legend/game/unpacker/UnpackerTest.java b/src/test/java/legend/game/unpacker/UnpackerTest.java
+new file mode 100644
+index 0000000..45836e1
+--- /dev/null
++++ b/src/test/java/legend/game/unpacker/UnpackerTest.java
+@@ -0,0 +1,70 @@
++package legend.game.unpacker;
++
++import legend.core.Config;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++
++import java.lang.reflect.Field;
++import java.nio.file.Files;
++import java.nio.file.Path;
++
++import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertInstanceOf;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++class UnpackerTest {
++  @TempDir
++  Path tempDir;
++
++  private Path originalRoot;
++  private boolean originalShouldStop;
++  private boolean originalUseExistingFiles;
++  private Field shouldStopField;
++
++  @BeforeEach
++  void saveState() throws ReflectiveOperationException {
++    originalRoot = Unpacker.ROOT;
++    originalUseExistingFiles = Config.useExistingFiles();
++    shouldStopField = Unpacker.class.getDeclaredField("shouldStop");
++    shouldStopField.setAccessible(true);
++    originalShouldStop = shouldStopField.getBoolean(null);
++    Unpacker.ROOT = tempDir.resolve("files");
++    Unpacker.stop();
++  }
++
++  @AfterEach
++  void restoreState() throws ReflectiveOperationException {
++    Unpacker.ROOT = originalRoot;
++    Config.setUseExistingFiles(originalUseExistingFiles);
++    shouldStopField.setBoolean(null, originalShouldStop);
++  }
++
++  @Test
++  void existingFilesModeIsOptIn() {
++    Config.setUseExistingFiles(false);
++    assertFalse(Config.useExistingFiles());
++
++    Config.setUseExistingFiles(true);
++    assertTrue(Config.useExistingFiles());
++  }
++
++  @Test
++  void existingFilesModeSkipsIsoUnpacking() {
++    Config.setUseExistingFiles(true);
++
++    assertDoesNotThrow(Unpacker::unpack);
++    assertFalse(Files.exists(Unpacker.ROOT));
++  }
++
++  @Test
++  void defaultModeStillStartsIsoUnpacking() {
++    Config.setUseExistingFiles(false);
++
++    final UnpackerException exception = assertThrows(UnpackerException.class, Unpacker::unpack);
++    assertInstanceOf(UnpackerStoppedRuntimeException.class, exception.getCause());
++  }
++}
