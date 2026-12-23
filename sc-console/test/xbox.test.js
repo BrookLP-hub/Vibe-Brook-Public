@@ -66,6 +66,54 @@ test('pullLogs downloads hs_err files from drive_c/Temp', async function (t) {
   assert.equal(result.files.some(function (f) { return f.name === 'ignore.txt'; }), false);
 });
 
+test('pullLogs downloads VFS whiteout metadata when present', async function (t) {
+  const originalRequest = https.request;
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    req.write = function () {};
+    req.setTimeout = function () {};
+    req.end = function () {
+      const url = new URL(opts.path, 'https://xbox.invalid');
+      const subPath = url.searchParams.get('path') || '';
+      const fileName = url.searchParams.get('filename') || '';
+      let body = '';
+      if (url.pathname === '/api/filesystem/apps/files') {
+        const items = subPath === '/LocalState/drive_c' ? [
+          { Name: '_z_whiteouts.idx', Type: 32 },
+          { Name: 'ignore.txt', Type: 32 }
+        ] : [];
+        body = JSON.stringify({ Items: items });
+      } else if (url.pathname === '/api/filesystem/apps/file') {
+        body = fileName === '_z_whiteouts.idx' ? 'D files/SECT/DRGN22.BIN\nO files/SECT\n' : 'log\n';
+      }
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      queueMicrotask(function () {
+        callback(res);
+        res.emit('data', body);
+        res.emit('end');
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-xbox-whiteouts-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const xbox = require('../xbox.js');
+  const result = await xbox.pullLogs(
+    { host: '127.0.0.1:11443', user: 'user', pass: 'pass' },
+    'Xan.Tiramisu_0.2.54.62_x64__x81jywntpvgne',
+    dir
+  );
+  const metadata = result.files.find(function (f) { return f.name === '_z_whiteouts.idx'; });
+  assert.ok(metadata);
+  assert.equal(metadata.sub, 'drive_c');
+  assert.equal(metadata.ok, true);
+  assert.equal(fs.readFileSync(metadata.local, 'utf8'), 'D files/SECT/DRGN22.BIN\nO files/SECT\n');
+  assert.equal(result.files.some(function (f) { return f.name === 'ignore.txt'; }), false);
+});
+
 test('pushPath uploads the launch override inside .tiramisu at the game root', async function (t) {
   const originalRequest = https.request;
   const uploads = [];

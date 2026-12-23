@@ -624,6 +624,7 @@ async function pullLogs(cfg, pfn, saveRoot) {
   // Arguments::parse, das File-Open MUSS also erfolgreich gewesen sein.
   const scanDirs = [
     { sub: '' },
+    { sub: 'drive_c' },
     { sub: 'drive_c/_z_write' },
     { sub: 'drive_c/_z_write/jdk25/bin' },
     { sub: 'drive_c/_z_write/logs' },
@@ -645,7 +646,7 @@ async function pullLogs(cfg, pfn, saveRoot) {
         const t = (e && (e.type !== undefined ? e.type : e.Type));
         const isFile = !e || t === undefined || Number(t) === 32;
         if (!nm || !isFile) continue;
-        if (/\.log$/i.test(nm) || /^hs_err_pid/i.test(nm) || /^jvm-diag/i.test(nm)) {
+        if (/\.log$/i.test(nm) || /^hs_err_pid/i.test(nm) || /^jvm-diag/i.test(nm) || nm === '_z_whiteouts.idx') {
           if (!wanted.some(function (w) { return w.sub === d.sub && w.name === nm; })) {
             wanted.push({ sub: d.sub, name: nm });
           }
