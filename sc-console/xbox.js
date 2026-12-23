@@ -601,14 +601,30 @@ async function pullLogs(cfg, pfn, saveRoot) {
       const local = path.join(outDir, safe);
       fs.writeFileSync(local, body);
       let tailLocal = null;
+      const chunkLocals = [];
       if (body.length > 262144) {
         const tail = body.slice(-262144);
         const newline = tail.indexOf('\n');
         tailLocal = local + '.tail256k.txt';
         fs.writeFileSync(tailLocal, newline >= 0 ? tail.slice(newline + 1) : tail);
         log('Log-Tail gesichert: ' + tailLocal);
+        const bytes = Buffer.from(body, 'utf8');
+        let offset = 0;
+        let index = 0;
+        while (offset < bytes.length) {
+          let end = Math.min(offset + 262144, bytes.length);
+          if (end < bytes.length) {
+            while (end > offset && (bytes[end] & 0xC0) === 0x80) end--;
+          }
+          const chunkLocal = local + '.chunk' + String(index).padStart(3, '0') + '.txt';
+          fs.writeFileSync(chunkLocal, bytes.subarray(offset, end));
+          chunkLocals.push(chunkLocal);
+          offset = end;
+          index++;
+        }
+        log('Log-Chunks gesichert: ' + chunkLocals.length + ' -> ' + local + '.chunk*.txt');
       }
-      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, tailLocal: tailLocal, ok: true });
+      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, tailLocal: tailLocal, chunkLocals: chunkLocals, ok: true });
       log('Log gesichert: ' + w.name + ' -> ' + local);
     } catch (e) {
       files.push({ name: w.name, sub: w.sub || 'LocalState', error: String((e && e.message) || e), ok: false });

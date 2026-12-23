@@ -61,6 +61,7 @@ test('pullLogs downloads hs_err files from drive_c/Temp', async function (t) {
   assert.ok(hsErr);
   assert.equal(hsErr.sub, 'drive_c/Temp');
   assert.equal(hsErr.ok, true);
+  assert.deepEqual(hsErr.chunkLocals, []);
   assert.equal(fs.readFileSync(hsErr.local, 'utf8'), '# hs_err test\n');
   assert.equal(result.files.some(function (f) { return f.name === 'ignore.txt'; }), false);
 });
@@ -115,9 +116,9 @@ test('pushPath uploads the launch override inside .tiramisu at the game root', a
   assert.ok(body.includes(launchContent));
 });
 
-test('pullLogs writes a readable tail sidecar for large logs', async function (t) {
+test('pullLogs writes readable tail and complete chunk sidecars for large logs', async function (t) {
   const originalRequest = https.request;
-  const largeBody = 'FIRST-MARKER\n' + 'x'.repeat(262144) + '\nLAST-MARKER\n';
+  const largeBody = 'FIRST-MARKER\n' + 'x'.repeat(262144) + '\nMIDDLE-MARKER\n' + 'ä' + 'y'.repeat(262144) + '\nLAST-MARKER\n';
   https.request = function (opts, callback) {
     const req = new EventEmitter();
     req.write = function () {};
@@ -164,5 +165,13 @@ test('pullLogs writes a readable tail sidecar for large logs', async function (t
   assert.ok(tail.includes('LAST-MARKER'));
   assert.equal(tail.includes('FIRST-MARKER'), false);
   assert.ok(tail.length <= 262144);
+  assert.equal(info.chunkLocals.length, 3);
+  const chunks = info.chunkLocals.map(function (file) { return fs.readFileSync(file, 'utf8'); });
+  assert.equal(chunks.join(''), largeBody);
+  assert.ok(chunks[0].includes('FIRST-MARKER'));
+  assert.ok(chunks.some(function (chunk) { return chunk.includes('MIDDLE-MARKER'); }));
+  assert.ok(chunks[chunks.length - 1].includes('LAST-MARKER'));
+  assert.ok(chunks.every(function (chunk) { return Buffer.byteLength(chunk, 'utf8') <= 262144; }));
+  assert.equal(chunks.some(function (chunk) { return chunk.includes('\uFFFD'); }), false);
   assert.equal(result.files.some(function (f) { return f.name.endsWith('.tail256k.txt'); }), false);
 });

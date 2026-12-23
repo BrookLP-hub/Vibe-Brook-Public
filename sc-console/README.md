@@ -26,6 +26,10 @@ stabil und familietauglich bleiben soll.
   Fehlversuchen Autostop. Status: `GET /api/autoloop/status`,
   Runde anstoßen: `POST /api/autoloop/run`, Einstellungen:
   `POST /api/autoloop/settings` (auch per Web-UI-Karte im Xbox-Tab).
+- **Log-Diagnose**: Große Pull-Logs liegen zusätzlich zur Voll datei und zum
+  bisherigen 256-KiB-Tail als lückenlose `.chunk000.txt`-Sidecars vor (max.
+  262144 Bytes pro Chunk, UTF-8-Grenzen bleiben intakt). Damit sind auch
+  Mittel passagen über den Homedroid-Dateibrowser lesbar.
 - **Dateien**: Upload in den ROM-Ordner (mit ROM-Sortierung), Vorschau
   (letzte 64k) und Download aus XboxLogs/Roms/sc-console.
 
