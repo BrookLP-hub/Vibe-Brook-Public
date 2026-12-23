@@ -180,7 +180,7 @@ async function oneShotModsDiag(ctx) {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
   catch (e) { s = {}; }
-  if (s.oneShotModsDiagDone) return { skipped: true };
+  if (s.oneShotModsDiag2Done) return { skipped: true };
   if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
   const game = s.game || 'severedchains';
   const destRoot = 'games/' + game;
@@ -211,7 +211,19 @@ async function oneShotModsDiag(ctx) {
   await listing('nachher');
   try { await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, destRoot + '/mods'); log('ModsDiag: ' + destRoot + '/mods ist browse-bar.'); }
   catch (e) { log('ModsDiag: Browse ' + destRoot + '/mods fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 200)); }
-  s.oneShotModsDiagDone = true;
+  // Fix 92f (SC logs): Tiramisu's eigenes Mod-System bewaffnet ein Overlay
+  // "z:" aus <LocalState>/mods/<game> (Log: "mods: armed 1 overlay(s) ...
+  // files=1") - wenn dort ein Eintrag liegt, schattiert er den z:-Baum und
+  // .\mods bleibt unsichtbar, obwohl der Host-Ordner existiert. Deshalb:
+  // die Overlay-Quelle mit listen.
+  for (const sub of ['', 'mods', 'mods/' + game, destRoot + '/.tiramisu', 'drive_c/_z_write']) {
+    try {
+      const res = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, sub);
+      const arr = Array.isArray(res) ? res : ((res && (res.items || res.files || res.Entries)) || []);
+      log('ModsDiag2 [' + (sub || '/LocalState') + ']: ' + arr.map(function (e2) { return String((e2 && (e2.name || e2.Name || e2.Id)) || '?') + (Number(e2 && e2.type !== undefined ? e2.type : (e2 && e2.Type)) === 32 ? '' : '/'); }).join(', '));
+    } catch (e) { log('ModsDiag2 [' + (sub || '/LocalState') + ']: Browse fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160)); }
+  }
+  s.oneShotModsDiag2Done = true;
   try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
   catch (e) { log('ModsDiag: Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
   return { skipped: false, pfn: pfn };
