@@ -7,15 +7,16 @@ const os = require('node:os');
 const path = require('node:path');
 const autoloop = require('../autoloop.js');
 
-test('Fix 92c mods placeholder creates mods/placeholder.txt and is idempotent', function () {
+test('Fix 92d mods placeholder wipes the dir and leaves only placeholder.txt', function () {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-mods-'));
   const modsDir = path.join(dir, 'sc-mods', 'mods');
+  fs.mkdirSync(modsDir, { recursive: true });
+  fs.writeFileSync(path.join(modsDir, '.keep'), '');
+  fs.writeFileSync(path.join(modsDir, 'stale.txt'), '');
   const keep = autoloop.ensureModsPlaceholder(modsDir);
   assert.equal(path.basename(keep), 'placeholder.txt');
   assert.ok(fs.statSync(keep).isFile());
-  assert.equal(fs.statSync(keep).size, 0);
-  assert.equal(path.basename(path.dirname(keep)), 'mods');
-  const before = fs.statSync(keep).mtimeMs;
+  assert.deepEqual(fs.readdirSync(modsDir), ['placeholder.txt']);
   autoloop.ensureModsPlaceholder(modsDir);
-  assert.equal(fs.statSync(keep).mtimeMs, before);
+  assert.deepEqual(fs.readdirSync(modsDir), ['placeholder.txt']);
 });

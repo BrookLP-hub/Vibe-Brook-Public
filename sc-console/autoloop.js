@@ -153,19 +153,16 @@ async function oneShotLogPull(ctx) {
   return { skipped: false, pfn: pfn, pulled: pulled };
 }
 
-// Fix 92 (SC logs): Severed Chains bricht sonst beim GameEngine-Start mit
-// java.nio.file.NoSuchFileException: .\mods ab (CRASHLOG der .55-Runde
-// 04:44:11: GameEngine.start -> ModManager.findMods oeffnet .\mods). Der
-// Modloader verlangt das Verzeichnis auch ohne Mods - es muss also ein
-// leeres Platzhalter-Verzeichnis mit den Startdateien auf die Box.
-// Fix 92c: KEIN Dotfile - die WDP-ZIP-Entpackung uebersprang .keep und
-// legte das Verzeichnis nie an (05:04-Runde: Push gemeldet, Browse blieb
-// bei 23 Eintraegen). Modloader ignoriert Nicht-.jar-Dateien, deshalb ist
-// eine sichtbare placeholder.txt sicher.
+// Fix 92d (SC logs): dlDir liegt auf dem Phone-Speicher und ueberlebt
+// Redeploys - die 92c-ZIP enthielt noch das 92b-.keep NEBEN placeholder.txt,
+// und die WDP-Extraktion scheiterte still an den Eintraegen (Browse blieb
+// bei 23, weder mods-Ordner noch mods.zip). Deshalb: Verzeichnis VOR jedem
+// Push komplett neu anlegen, nur die sichtbare placeholder.txt drin.
 function ensureModsPlaceholder(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const keep = path.join(dir, 'placeholder.txt');
-  if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
+  fs.writeFileSync(keep, '');
   return keep;
 }
 
@@ -681,8 +678,8 @@ module.exports = function start(ctx) {
   setTimeout(function () {
     try {
       const s = readState();
-      if (s && !s.oneShotModsTxtRoundDone) {
-        s.oneShotModsTxtRoundDone = true;
+      if (s && !s.oneShotModsCleanRoundDone) {
+        s.oneShotModsCleanRoundDone = true;
         writeState(s);
         api.runAndNotify('Fix 92 mods-Verzeichnis, Einmal-Runde').catch(function (e) {
           log('Fix-92-Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
