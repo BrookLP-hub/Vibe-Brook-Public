@@ -13,7 +13,7 @@ test('launch override sets the working directory to the game root', function () 
 
 test('full args keep the complete relative classpath and main class', function () {
   const args = scgame.buildArgs('full');
-  assert.ok(args.includes(' -cp ' + scgame.classpath + ' legend.game.MainWindows -Xmx2G -ea'));
+  assert.ok(args.includes(' -cp ' + scgame.classpath + ' legend.game.MainWindows -Xmx3G -ea'));
   assert.ok(scgame.classpath.startsWith('lod-game-'));
   assert.ok(scgame.classpath.includes(';libs/'));
 });
@@ -21,6 +21,6 @@ test('full args keep the complete relative classpath and main class', function (
 test('C2 diagnostic probe preserves the classpath and main class', function () {
   const args = scgame.buildArgs('full');
   assert.ok(args.startsWith('-XX:-TieredCompilation '));
-  assert.ok(args.includes(' -cp ' + scgame.classpath + ' legend.game.MainWindows -Xmx2G -ea'));
+  assert.ok(args.includes(' -cp ' + scgame.classpath + ' legend.game.MainWindows -Xmx3G -ea'));
   assert.equal(scgame.buildArgs('version').includes('-XX:-TieredCompilation'), false);
 });
