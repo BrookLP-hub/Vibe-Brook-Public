@@ -15,6 +15,7 @@ const http = require('http');
 const https = require('https');
 const path = require('path');
 const scgame = require('./scgame');
+const gameArtifact = require('./game-artifact');
 
 const FIX88_MARKER_SETS = [
   ['fix88-direct', /fix88: (?:SetEvent|CoCreateInstance|DirectInput8)/, 48],
@@ -157,6 +158,43 @@ async function oneShotLogPull(ctx) {
   try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
   catch (e) { log('Einmal-Log-Pull: Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
   return { skipped: false, pfn: pfn, pulled: pulled };
+}
+
+async function oneShotExistingFiles(ctx) {
+  const xbox = ctx.xboxApi;
+  const xboxCfg = ctx.xboxCfg || {};
+  const persistDir = ctx.persistDir || __dirname;
+  const statePath = path.join(persistDir, 'autoloop.json');
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
+  catch (e) { s = {}; }
+  if (s.oneShotExistingFilesDone) return { skipped: true };
+  if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
+  const jar = gameArtifact.getExistingFilesJar(xboxCfg.romDir || '/storage/emulated/0/Roms');
+  if (!jar) throw new Error('Existing-Files-JAR fehlt im ROM-Ordner');
+  let pfn = '';
+  try {
+    const res = await xbox.listApps(xboxCfg);
+    const apps = (res && res.apps) || [];
+    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    pfn = (app && app.fullName) || '';
+  } catch (e) { log('Existing-Files: App-Suche fehlgeschlagen - nutze Fallback.'); }
+  pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
+  const dest = 'games/' + (s.game || 'severedchains');
+  try { await xbox.killApp(xboxCfg, pfn); }
+  catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
+  await sleep(ctx.appStopDelayMs === undefined ? 3000 : ctx.appStopDelayMs);
+  await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');
+  const currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, dest, 'config.conf');
+  if (typeof currentConfig !== 'string') throw new Error('config.conf konnte nicht gelesen werden');
+  const downloadDir = path.join(persistDir, 'autoloop-downloads');
+  fs.mkdirSync(downloadDir, { recursive: true });
+  const localConfig = path.join(downloadDir, 'config.conf');
+  fs.writeFileSync(localConfig, gameArtifact.withExistingFilesEnabled(currentConfig));
+  await xbox.pushPath(xboxCfg, localConfig, pfn, dest, false, 'LocalAppData');
+  s.oneShotExistingFilesDone = true;
+  fs.writeFileSync(statePath, JSON.stringify(s, null, 2));
+  return { skipped: false, pfn: pfn, jar: jar, config: localConfig };
 }
 
 // Fix 92d (SC logs): dlDir liegt auf dem Phone-Speicher und ueberlebt
@@ -768,6 +806,18 @@ module.exports = function start(ctx) {
     }
   }, ctx.oneShotModsRoundDelayMs || 90000);
 
+  setTimeout(function () {
+    oneShotExistingFiles({ persistDir: persistDir, xboxApi: xbox, xboxCfg: xboxCfg(), appStopDelayMs: ctx.appStopDelayMs })
+      .then(function (r) {
+        if (!r || r.skipped) return;
+        log('Existing-Files: JAR und Config gepusht (' + r.pfn + '), starte Testrunde.');
+        api.runAndNotify('Existing-Files Direct-Mode').catch(function (e) {
+          log('Existing-Files-Testrunde fehlgeschlagen: ' + ((e && e.message) || e));
+        });
+      })
+      .catch(function (e) { log('Existing-Files-Vorbereitung fehlgeschlagen: ' + ((e && e.message) || e)); });
+  }, ctx.oneShotExistingFilesDelayMs || 15000);
+
   const api = {
     runRound: runRound,
     runAndNotify: async function (reason) {
@@ -800,5 +850,6 @@ module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
 module.exports.syncInstalledVersion = syncInstalledVersion;
 module.exports.oneShotLogPull = oneShotLogPull;
+module.exports.oneShotExistingFiles = oneShotExistingFiles;
 module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
 module.exports.oneShotModsDiag = oneShotModsDiag;

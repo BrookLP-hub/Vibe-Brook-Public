@@ -1,0 +1,65 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const autoloop = require('../autoloop.js');
+const gameArtifact = require('../game-artifact.js');
+
+function makeContext(t, configText) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-existing-files-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const romDir = path.join(dir, 'Roms');
+  fs.mkdirSync(romDir);
+  const jar = path.join(romDir, gameArtifact.JAR_NAME);
+  fs.writeFileSync(jar, 'test jar');
+  const pushes = [];
+  const xboxApi = {
+    listApps: async function () {
+      return { apps: [{ fullName: 'Xan.Tiramisu_0.2.54.62_x64__x81jywntpvgne', familyName: 'Xan.Tiramisu_x81jywntpvgne' }] };
+    },
+    killApp: async function () { return { ok: true }; },
+    pushPath: async function (cfg, source, pfn, dest) {
+      pushes.push({ source: source, pfn: pfn, dest: dest });
+      return { ok: true };
+    },
+    readFileFull: async function () { return configText; }
+  };
+  const ctx = {
+    persistDir: dir,
+    xboxCfg: { host: '127.0.0.1:11443', romDir: romDir },
+    xboxApi: xboxApi,
+    appStopDelayMs: 0
+  };
+  return { ctx: ctx, dir: dir, jar: jar, pushes: pushes };
+}
+
+test('one-shot pushes the JAR and merged config before the round', async function (t) {
+  const fixture = makeContext(t, 'window_width=1280\nuse_existing_files=false\nlow_memory_unpacker=true\n');
+  const result = await autoloop.oneShotExistingFiles(fixture.ctx);
+
+  assert.equal(result.skipped, false);
+  assert.equal(fixture.pushes.length, 2);
+  assert.equal(fixture.pushes[0].source, fixture.jar);
+  assert.equal(fixture.pushes[0].dest, 'games/severedchains');
+  assert.equal(fixture.pushes[1].dest, 'games/severedchains');
+  const pushedConfig = fs.readFileSync(fixture.pushes[1].source, 'utf8');
+  assert.equal(pushedConfig, 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
+  const state = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'autoloop.json'), 'utf8'));
+  assert.equal(state.oneShotExistingFilesDone, true);
+
+  const second = await autoloop.oneShotExistingFiles(fixture.ctx);
+  assert.equal(second.skipped, true);
+  assert.equal(fixture.pushes.length, 2);
+});
+
+test('one-shot does not push a replacement config when the existing config cannot be read', async function (t) {
+  const fixture = makeContext(t, '');
+  fixture.ctx.xboxApi.readFileFull = async function () { throw new Error('missing config'); };
+
+  await assert.rejects(autoloop.oneShotExistingFiles(fixture.ctx), /missing config/);
+  assert.equal(fixture.pushes.length, 1);
+  assert.equal(fs.existsSync(path.join(fixture.dir, 'autoloop.json')), false);
+});
