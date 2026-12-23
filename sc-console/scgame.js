@@ -110,7 +110,7 @@ function buildArgs(mode) {
     // Object-Tod. Achtung: Log wird pro Boot APPENDIERT (Multi-Boot wächst).
     return '-Xlog:all=debug:file=Z:/jvm-info.log --describe-module java.base';
   }
-  return '-Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
+  return '-XX:-TieredCompilation -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
 }
 const exe = 'jdk25\\bin\\java.exe';
 const launchDir = '.tiramisu';
