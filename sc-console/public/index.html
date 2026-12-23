@@ -74,8 +74,28 @@
 <main>
 
 <section class="view active" id="view-xb">
-  <div class="card">
-    <h2>🎮 Apps &amp; Steuerung<span class="sub">Xbox Device Portal (Dev Mode)</span></h2>
+  <div class="card" id="sc-main">
+    <h2>Severed Chains<span class="sub">Der normale Ablauf für eine Testrunde.</span></h2>
+    <p class="muted">Eine Runde startet das Spiel, wartet und sichert die Logs. Nur bei einer neuen Tiramisu-Version wird vorher installiert.</p>
+    <div class="btnrow">
+      <button class="primary" onclick="autoloopRun()">▶ Runde starten</button>
+      <button onclick="xboxLogs()">📋 Logs sichern</button>
+    </div>
+    <p class="muted">„Logs sichern“ sucht Tiramisu automatisch und überträgt die Diagnose-Dateien auf den Homedroid.</p>
+    <p class="res" id="xb_autoloop"></p>
+    <p class="res" id="xb_logs"></p>
+    <div id="xb_logs_list"></div>
+  </div>
+
+  <details class="card" id="sc-advanced">
+    <summary>Automatische Runden an/aus</summary>
+    <p class="muted">Bei aktivierter Automatik prüft sc-console regelmäßig auf neue Tiramisu-Versionen. Für eine einzelne Testrunde brauchst du das nicht.</p>
+    <div class="btnrow"><button onclick="autoloopToggle()">Automatik an/aus schalten</button></div>
+  </details>
+
+  <details class="card" id="xbox_controls">
+    <summary>App manuell steuern (nur bei Problemen)</summary>
+    <p class="muted">Für Start, Stopp, Screenshot oder Deinstallation. Für eine normale Testrunde nicht nötig.</p>
     <div class="btnrow" style="margin-top:10px;"><button onclick="xboxApps()">App-Liste laden</button></div>
     <label class="f">Ziel-Paket</label>
     <select id="xbox_pkg" class="cfg"><option value="">erst App-Liste laden</option></select>
@@ -89,10 +109,10 @@
     </div>
     <img id="xbox_shot" alt="TV-Screenshot" style="max-width:100%;border-radius:12px;display:none;margin-top:10px;">
     <p class="res" id="xb_ctl"></p>
-  </div>
+  </details>
 
   <details class="card" id="xb_browse_card">
-    <summary>Konsole durchsuchen</summary>
+    <summary>Xbox-Dateien durchsuchen (Diagnose)</summary>
     <p class="muted">Ordner antippen zum Navigieren, Datei antippen zum Lesen.</p>
     <div class="crumbs" id="xb_crumbs"></div>
     <div id="xb_list"></div>
@@ -111,7 +131,7 @@
   </details>
 
   <details class="card">
-    <summary>Datei lesen</summary>
+    <summary>Einzelne Xbox-Datei lesen</summary>
     <label class="f">Datei im LocalState, z.B. tiramisu.log oder games/severedchains/launch.bat</label>
     <input id="xbox_readfile" class="cfg" placeholder="tiramisu.log">
     <div class="btnrow">
@@ -123,25 +143,7 @@
   </details>
 
   <details class="card">
-    <summary>Logs auf den Homedroid ziehen</summary>
-    <p class="muted">tiramisu.log, Crash-Report, hs_err und *.log aus SC/JDK-Ordnern. Danach im Tab "Dateien" bei XboxLogs herunterladen.</p>
-    <div class="btnrow"><button onclick="xboxLogs()">Alle Logs ziehen</button></div>
-    <div id="xb_logs_list"></div>
-    <p class="res" id="xb_logs"></p>
-  </details>
-
-  <details class="card">
-    <summary>Autoloop: SC-Runde vollautomatisch</summary>
-    <p class="muted">Beobachtet die CI-Releases des Tiramisu-Forks (alle paar Minuten). Neue Version: automatisch auf die Konsole installieren, Severed Chains starten, Logs ziehen, Telegram-Kurzfassung. Ergebnis erscheint hier und im Status.</p>
-    <div class="btnrow">
-      <button class="primary" onclick="autoloopRun()">▶ Runde jetzt fahren</button>
-      <button onclick="autoloopToggle()">⏯ Autoloop an/aus</button>
-    </div>
-    <p class="res" id="xb_autoloop"></p>
-  </details>
-
-  <details class="card">
-    <summary>Dateien pushen &amp; Pakete installieren</summary>
+    <summary>Dateien oder Apps installieren (Reparatur)</summary>
     <label class="f">Quelle (aus dem ROM-Ordner)</label>
     <div class="btnrow" style="margin-top:4px;"><button onclick="xboxSrc()">Quelle aktualisieren</button></div>
     <select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
@@ -161,7 +163,7 @@
   </details>
 
   <details class="card">
-    <summary>Severed Chains (Tiramisu)</summary>
+    <summary>Startdateien neu erzeugen (Reparatur)</summary>
     <p class="muted">Erzeugt tiramisu_exe.txt, tiramisu_args.txt und .tiramisu/steam-launch-exe.txt im ROM-Ordner, dann alles per Push nach games/severedchains schieben.</p>
     <div class="btnrow">
       <button onclick="xboxScFiles()">Spiel-Argumente erzeugen</button>
@@ -173,23 +175,28 @@
 
 <section class="view" id="view-files">
   <div class="card">
-    <h2>⬆ Auf den Homedroid laden<span class="sub">Läuft direkt in den ROM-Ordner. Kleine Dateien gehen auch als Anhang an den Telegram-Bot (max 20 MiB).</span></h2>
-    <input type="file" id="up_files" multiple style="margin-top:10px;">
-    <div class="btnrow"><button class="primary" onclick="upLoad()">Hochladen</button></div>
-    <div id="upresult"></div>
-  </div>
-
-  <div class="card">
-    <h2>📁 Homedroid-Dateien<span class="sub">Ordner antippen, Dateien ansehen oder herunterladen.</span></h2>
+    <h2>📁 Gesicherte Dateien<span class="sub">Ordner antippen, Dateien ansehen oder herunterladen.</span></h2>
     <div class="btnrow" style="margin-top:10px;">
       <button onclick="hdRoot('XboxLogs')">📋 XboxLogs</button>
       <button onclick="hdRoot('Roms')">🎮 Roms</button>
-      <button onclick="hdRoot('sc-console')">⚙️ App-Config</button>
     </div>
     <div class="crumbs" id="hd_crumbs"></div>
     <div id="hd_list"></div>
     <p class="res" id="hd_res"></p>
   </div>
+
+  <details class="card">
+    <summary>Dateien auf den Homedroid laden</summary>
+    <p class="muted">Lädt ausgewählte Dateien in den ROM-Ordner. Für das Herunterholen von Logs nicht nötig.</p>
+    <input type="file" id="up_files" multiple style="margin-top:10px;">
+    <div class="btnrow"><button class="primary" onclick="upLoad()">Hochladen</button></div>
+    <div id="upresult"></div>
+  </details>
+
+  <details class="card">
+    <summary>App-Konfiguration (nur für Einrichtung)</summary>
+    <div class="btnrow"><button onclick="hdRoot('sc-console')">Config-Ordner öffnen</button></div>
+  </details>
 
   <details class="card" id="hd_preview_card" style="display:none;">
     <summary>Vorschau</summary>
@@ -264,6 +271,7 @@ async function refresh() {
     chips += '<span class="chip' + (d.tgSendConfigured ? ' on' : ' warn') + '">Telegram: ' + (d.tgSendConfigured ? 'gesetzt' : 'kein Token') + '</span>';
     if (d.autoloop) chips += '<span class="chip' + (d.autoloop.enabled ? ' on' : '') + '">Autoloop ' + (d.autoloop.enabled ? 'AN' : 'AUS') + ' · v' + esc(d.autoloop.installedVersion || '?') + (d.autoloop.running ? ' · Runde läuft' : '') + '</span>';
     $('chips').innerHTML = chips;
+    autoloopRefresh();
   } catch (e) {}
 }
 var fsBound = false;
@@ -332,7 +340,10 @@ async function xboxApps() {
   try {
     var r = await fetch('/api/xbox/apps');
     var d = await r.json();
-    if (d.error) return setRes('xb_ctl', 'Fehler: ' + d.error, 1);
+    if (d.error) {
+      setRes('xb_ctl', 'Fehler: ' + d.error, 1);
+      return null;
+    }
     var opts = '';
     for (var i = 0; i < d.apps.length; i++) {
       XBOX_FAMILY[d.apps[i].fullName] = d.apps[i].familyName || '';
@@ -340,8 +351,19 @@ async function xboxApps() {
       opts += '<option value="' + esc(d.apps[i].fullName) + '">' + esc(d.apps[i].name) + '</option>';
     }
     $('xbox_pkg').innerHTML = opts || '<option value="">(keine Apps)</option>';
+    var options = $('xbox_pkg').options;
+    for (var j = 0; j < options.length; j++) {
+      if (/^Xan\.Tiramisu/i.test(options[j].value)) {
+        $('xbox_pkg').value = options[j].value;
+        break;
+      }
+    }
     setRes('xb_ctl', d.apps.length + ' Apps gefunden.');
-  } catch (e) { setRes('xb_ctl', 'Fehler: ' + e, 1); }
+    return d.apps;
+  } catch (e) {
+    setRes('xb_ctl', 'Fehler: ' + e, 1);
+    return null;
+  }
 }
 
 async function xboxLaunch() {
@@ -509,7 +531,17 @@ async function xboxDelete() {
 
 async function xboxLogs() {
   var pkg = $('xbox_pkg').value;
-  if (!pkg) return setRes('xb_logs', 'Ziel-Paket wählen.', 1);
+  if (!pkg) {
+    setRes('xb_logs', 'Suche Tiramisu...');
+    var apps = await xboxApps() || [];
+    for (var j = 0; j < apps.length; j++) {
+      if (/^Xan\.Tiramisu/i.test(apps[j].fullName || '')) {
+        pkg = apps[j].fullName;
+        break;
+      }
+    }
+  }
+  if (!pkg) return setRes('xb_logs', 'Tiramisu wurde nicht gefunden. Bitte in den App-Werkzeugen nachsehen.', 1);
   setRes('xb_logs', 'Ziehe Logs von der Xbox (kann einige Sekunden dauern)...');
   try {
     var r = await fetch('/api/xbox/logs?package=' + encodeURIComponent(pkg));
@@ -703,15 +735,15 @@ async function autoloopRefresh() {
     var r = await fetch('/api/autoloop/status');
     var d = await r.json();
     if (d.error) return setRes('xb_autoloop', 'Autoloop: ' + d.error, 1);
-    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'ok' : 'Fehler') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'noch keine Runde';
-    setRes('xb_autoloop', 'Autoloop ' + (d.enabled ? 'AN' : 'AUS') + (d.running ? ' (Runde läuft gerade)' : '') +
-      ' | installiert: v' + esc(d.installedVersion || '?') + ' | ' + lr +
+    var lr = d.lastRun ? ('Letzte Runde: ' + (d.lastRun.ok ? 'abgeschlossen' : 'Fehler') + ' um ' + String(d.lastRun.at || '').replace('T', ' ').slice(0, 16)) : 'Noch keine Runde';
+    setRes('xb_autoloop', (d.running ? 'Runde läuft gerade.' : 'Bereit für eine Runde.') +
+      ' Installiert: v' + esc(d.installedVersion || '?') + ' | ' + lr +
       (d.retries ? ' | Fehlversuche: ' + d.retries : ''));
   } catch (e) { setRes('xb_autoloop', 'Statusfehler: ' + e, 1); }
 }
 
 async function autoloopRun() {
-  setRes('xb_autoloop', 'Runde gestartet: ggf. installieren, Spielstart, ' + 'Logs ziehen. Ergebnis per Telegram und hier im Status (Tab wechseln aktualisiert).');
+  setRes('xb_autoloop', 'Runde gestartet. Bei einer neuen Version wird zuerst installiert. Das Ergebnis erscheint hier und per Telegram.');
   try {
     var r = await fetch('/api/autoloop/run', { method: 'POST' });
     var d = await r.json();
