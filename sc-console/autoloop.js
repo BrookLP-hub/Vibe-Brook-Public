@@ -158,9 +158,13 @@ async function oneShotLogPull(ctx) {
 // 04:44:11: GameEngine.start -> ModManager.findMods oeffnet .\mods). Der
 // Modloader verlangt das Verzeichnis auch ohne Mods - es muss also ein
 // leeres Platzhalter-Verzeichnis mit den Startdateien auf die Box.
+// Fix 92c: KEIN Dotfile - die WDP-ZIP-Entpackung uebersprang .keep und
+// legte das Verzeichnis nie an (05:04-Runde: Push gemeldet, Browse blieb
+// bei 23 Eintraegen). Modloader ignoriert Nicht-.jar-Dateien, deshalb ist
+// eine sichtbare placeholder.txt sicher.
 function ensureModsPlaceholder(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const keep = path.join(dir, '.keep');
+  const keep = path.join(dir, 'placeholder.txt');
   if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   return keep;
 }
@@ -370,6 +374,7 @@ module.exports = function start(ctx) {
         lines.push('Startdateien + Spielroot-Working-Directory gepusht (' + destDir + ').');
       } catch (e) {
         lines.push('WARNUNG: Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e).slice(0, 160));
+        log('Startdateien-Push fehlgeschlagen: ' + String((e && e.message) || e));
       }
 
       // App starten, dann Spiel ueber Tiramus HTTP-API (Port 9127).
@@ -676,8 +681,8 @@ module.exports = function start(ctx) {
   setTimeout(function () {
     try {
       const s = readState();
-      if (s && !s.oneShotModsPushRoundDone) {
-        s.oneShotModsPushRoundDone = true;
+      if (s && !s.oneShotModsTxtRoundDone) {
+        s.oneShotModsTxtRoundDone = true;
         writeState(s);
         api.runAndNotify('Fix 92 mods-Verzeichnis, Einmal-Runde').catch(function (e) {
           log('Fix-92-Einmal-Runde fehlgeschlagen: ' + ((e && e.message) || e));
