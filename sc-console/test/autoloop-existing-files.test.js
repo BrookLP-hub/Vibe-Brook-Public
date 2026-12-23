@@ -44,7 +44,9 @@ test('one-shot pushes the JAR and merged config before the round', async functio
   assert.equal(fixture.pushes.length, 2);
   assert.equal(fixture.pushes[0].source, fixture.jar);
   assert.equal(fixture.pushes[0].dest, 'games/severedchains');
-  assert.equal(fixture.pushes[1].dest, 'games/severedchains');
+  assert.equal(fixture.pushes[1].dest, 'drive_c/_z_write');
+  assert.equal(result.configSource, 'drive_c/_z_write');
+  assert.equal(result.configDest, 'drive_c/_z_write');
   const pushedConfig = fs.readFileSync(fixture.pushes[1].source, 'utf8');
   assert.equal(pushedConfig, 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
   const state = JSON.parse(fs.readFileSync(path.join(fixture.dir, 'autoloop.json'), 'utf8'));
@@ -73,4 +75,22 @@ test('one-shot uses the installed version in the package fallback', async functi
 
   assert.equal(result.pfn, 'Xan.Tiramisu_0.2.54.62_x64__x81jywntpvgne');
   assert.equal(fixture.pushes[0].pfn, result.pfn);
+});
+
+test('one-shot reads a base config when the overlay is absent and writes the overlay', async function (t) {
+  const fixture = makeContext(t, 'window_width=1280\n');
+  const reads = [];
+  fixture.ctx.xboxApi.readFileFull = async function (cfg, folder, pfn, sub) {
+    reads.push(sub);
+    if (sub === 'drive_c/_z_write') throw new Error('overlay missing');
+    return 'window_width=1280\n';
+  };
+
+  const result = await autoloop.oneShotExistingFiles(fixture.ctx);
+
+  assert.deepEqual(reads, ['drive_c/_z_write', 'games/severedchains']);
+  assert.equal(result.configSource, 'games/severedchains');
+  assert.equal(result.configDest, 'drive_c/_z_write');
+  assert.equal(fixture.pushes[1].dest, 'drive_c/_z_write');
+  assert.equal(fs.readFileSync(fixture.pushes[1].source, 'utf8'), 'window_width=1280\nuse_existing_files=true\n');
 });
