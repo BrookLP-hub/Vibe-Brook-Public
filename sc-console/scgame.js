@@ -100,6 +100,12 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // (211 MB jvm-info.log, schreibt jede der 87k Unpack-Exceptions DOPPELT)
 // und 'logging=debug' fliegen raus; 'gc=info' zeigt Heap/GC kurz vor dem
 // Kill. exceptions=info bleibt als unbegrenzte Black-Box.
+// Fix 97d (23.12., 14:21-Runde): Das gc.log bewies die Ursache - der
+// Unpacker laedt Disc-Puffer als G1-Humongous-Objekte (68M -> 983M ->
+// 1592M wachsend), der App-Speicher fraß bei EXAKT 2048 MiB ein
+// (-Xmx2G-Heapdeckel), Gast-Commit 1882/4096, keine Dateiaktivitaet
+// mehr, dann OS-Kill der eingefrorenen App. -Xmx3G gibt dem Unpack
+// Luft (3072 MB Heap < 4096 MB Gast-Budget < 5120 MB OS-Kap).
 const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log::filecount=0 -Xlog:gc=info:file=Z:/jvm-gc.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
 function buildArgs(mode) {
   if (mode === 'version') {
@@ -117,7 +123,7 @@ function buildArgs(mode) {
     // Object-Tod. Achtung: Log wird pro Boot APPENDIERT (Multi-Boot wächst).
     return '-Xlog:all=debug:file=Z:/jvm-info.log --describe-module java.base';
   }
-  return '-XX:-TieredCompilation -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx2G -ea';
+  return '-XX:-TieredCompilation -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows -Xmx3G -ea';
 }
 const exe = 'jdk25\\bin\\java.exe';
 const launchDir = '.tiramisu';
