@@ -113,3 +113,32 @@ test('one-shot aborts before pushes when the required script is missing', async 
   assert.ok(paths.includes('games/severedchains/files/SECT/DRGN22.BIN'));
   assert.ok(paths.includes('drive_c/_z_write/files/SECT'));
 });
+
+test('one-shot selects the latest package in every console list order', async function (t) {
+  const oldApp = {
+    fullName: 'Xan.Tiramisu_0.2.54.64_x64__x81jywntpvgne',
+    familyName: 'Xan.Tiramisu_x81jywntpvgne'
+  };
+  const newApp = {
+    fullName: 'Xan.Tiramisu_0.2.54.65_x64__x81jywntpvgne',
+    familyName: 'Xan.Tiramisu_x81jywntpvgne'
+  };
+  const orders = [
+    ['old package first', [oldApp, newApp]],
+    ['new package first', [newApp, oldApp]]
+  ];
+  for (const [name, apps] of orders) {
+    await t.test(name, async function (t) {
+      const fixture = makeContext(t, 'use_existing_files=false\n');
+      fixture.ctx.xboxApi.listApps = async function () { return { apps: apps }; };
+
+      const result = await autoloop.oneShotExistingFiles(fixture.ctx);
+
+      assert.equal(result.pfn, newApp.fullName);
+      assert.deepEqual(fixture.pushes.map(function (push) { return push.pfn; }), [
+        newApp.fullName,
+        newApp.fullName
+      ]);
+    });
+  }
+});

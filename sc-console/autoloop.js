@@ -117,6 +117,19 @@ function syncInstalledVersion(state, consoleVer) {
   return true;
 }
 
+function tiramisuPackageVersion(app) {
+  return (String((app && app.fullName) || '').match(/_(\d+\.\d+\.\d+\.\d+)_x64__/) || [])[1] || '';
+}
+
+function selectTiramisuApp(apps) {
+  let best = null;
+  for (const app of (apps || [])) {
+    if (!app || !(/^Xan\.Tiramisu/i.test(app.fullName || '') || /^Xan\.Tiramisu/i.test(app.familyName || ''))) continue;
+    if (!best || cmpVersion(tiramisuPackageVersion(app), tiramisuPackageVersion(best)) > 0) best = app;
+  }
+  return best;
+}
+
 function tailText(file, bytes) {
   try {
     const size = fs.statSync(file).size;
@@ -149,7 +162,7 @@ async function oneShotLogPull(ctx) {
   try {
     const res = await xbox.listApps(xboxCfg);
     const apps = (res && res.apps) || [];
-    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    const app = selectTiramisuApp(apps);
     pfn = (app && app.fullName) || '';
   } catch (e) { log('Einmal-Log-Pull: findTiramisuApp fehlgeschlagen (' + String((e && e.message) || e).slice(0, 130) + ') - nutze Fallback.'); }
   pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
@@ -213,7 +226,7 @@ async function oneShotExistingFiles(ctx) {
   try {
     const res = await xbox.listApps(xboxCfg);
     const apps = (res && res.apps) || [];
-    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    const app = selectTiramisuApp(apps);
     pfn = (app && app.fullName) || '';
   } catch (e) { log('Existing-Files: App-Suche fehlgeschlagen - nutze Fallback.'); }
   const versionedFallback = s.installedVersion ? 'Xan.Tiramisu_' + s.installedVersion + '_x64__x81jywntpvgne' : '';
@@ -292,7 +305,7 @@ async function oneShotModsDiag(ctx) {
   try {
     const res = await xbox.listApps(xboxCfg);
     const apps = (res && res.apps) || [];
-    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    const app = selectTiramisuApp(apps);
     pfn = (app && app.fullName) || '';
   } catch (e) {}
   pfn = pfn || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
@@ -376,7 +389,7 @@ module.exports = function start(ctx) {
   async function findTiramisuApp() {
     const res = await xbox.listApps(xboxCfg());
     const apps = (res && res.apps) || [];
-    return apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    return selectTiramisuApp(apps);
   }
 
   // Neuestes Release mit Tiramisu.msix-Asset suchen (Tag-Format v0.2.54.N).
@@ -909,6 +922,7 @@ module.exports = function start(ctx) {
 module.exports.fix88MarkerSets = FIX88_MARKER_SETS;
 module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
 module.exports.syncInstalledVersion = syncInstalledVersion;
+module.exports.selectTiramisuApp = selectTiramisuApp;
 module.exports.oneShotLogPull = oneShotLogPull;
 module.exports.oneShotExistingFiles = oneShotExistingFiles;
 module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
