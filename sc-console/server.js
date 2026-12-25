@@ -64,6 +64,14 @@ function readBody(req) {
 const INDEX = path.join(__dirname, 'public', 'index.html');
 const xboxApi = require('./xbox');
 const scgame = require('./scgame');
+const gameArtifact = require('./game-artifact');
+
+try {
+  const stagedJar = gameArtifact.stageExistingFilesJar(XBOX_CFG.romDir);
+  if (stagedJar) log('SC-Test-JAR bereitgestellt: ' + stagedJar);
+} catch (err) {
+  log('SC-Test-JAR konnte nicht bereitgestellt werden: ' + String((err && err.message) || err));
+}
 
 const server = http.createServer(async function (req, res) {
   const url = new URL(req.url, 'http://localhost');

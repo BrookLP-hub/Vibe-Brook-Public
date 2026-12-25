@@ -1,9 +1,9 @@
 {
   "name": "vibe-brook-public",
   "private": true,
-  "description": "Zwei Homedroid-Apps in einem Repo: hoerbuch-debrid/ (Port 8190) und sc-console/ (Port 8192). Die Runtime-Erkennung des Homedroid-Dashboards braucht eine package.json im Repo-Root - die Startkommandos der einzelnen Deployments zeigen in die Unterordner.",
+  "description": "Tools fuer das Phone-only-Setup. Die Runtime-Erkennung des Homedroid-Dashboards braucht eine package.json im Repo-Root - die Startkommandos der einzelnen Deployments und Jobs zeigen in die Unterordner.",
   "engines": {
-    "node": ">=18"
+    "node": ">=18.15"
   },
   "license": "MIT"
 }

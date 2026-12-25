@@ -15,6 +15,7 @@ const http = require('http');
 const https = require('https');
 const path = require('path');
 const scgame = require('./scgame');
+const gameArtifact = require('./game-artifact');
 
 const FIX88_MARKER_SETS = [
   ['fix88-direct', /fix88: (?:SetEvent|CoCreateInstance|DirectInput8)/, 48],
@@ -170,6 +171,103 @@ async function oneShotLogPull(ctx) {
   try { fs.writeFileSync(statePath, JSON.stringify(s, null, 2)); }
   catch (e) { log('Einmal-Log-Pull: Status schreiben fehlgeschlagen: ' + ((e && e.message) || e)); }
   return { skipped: false, pfn: pfn, pulled: pulled };
+}
+
+async function existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest) {
+  const parent = 'files/SECT/DRGN22.BIN/1104';
+  const result = {};
+  async function listMetadata(sub) {
+    try {
+      const listing = await xbox.listFiles(xboxCfg, 'LocalAppData', pfn, sub);
+      const items = (listing && (listing.items || listing.files || listing.Entries)) || (Array.isArray(listing) ? listing : []);
+      return items.map(function (item) {
+        return {
+          name: String((item && (item.Name || item.name || item.FileName)) || ''),
+          type: item && (item.Type !== undefined ? item.Type : item.type),
+          size: item && (item.FileSize !== undefined ? item.FileSize : item.Size)
+        };
+      });
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  }
+  for (const entry of [{ label: 'base', root: dest }, { label: 'overlay', root: overlayDest }]) {
+    result[entry.label] = await listMetadata(entry.root + '/' + parent);
+    result[entry.label + 'Parents'] = {};
+    for (const ancestor of ['files', 'files/SECT', 'files/SECT/DRGN22.BIN']) {
+      result[entry.label + 'Parents'][ancestor] = await listMetadata(entry.root + '/' + ancestor);
+    }
+  }
+  return result;
+}
+
+function existingFilesMetadataHasScript(metadata) {
+  return ['base', 'overlay'].some(function (key) {
+    const entries = metadata[key];
+    return Array.isArray(entries) && entries.some(function (entry) {
+      return entry.name === '6' && (Number(entry.type) === 32 || (entry.size !== undefined && entry.size !== null && Number(entry.type) !== 16));
+    });
+  });
+}
+
+async function oneShotExistingFiles(ctx) {
+  const xbox = ctx.xboxApi;
+  const xboxCfg = ctx.xboxCfg || {};
+  const persistDir = ctx.persistDir || __dirname;
+  const statePath = path.join(persistDir, 'autoloop.json');
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(statePath, 'utf8')); }
+  catch (e) { s = {}; }
+  if (s.oneShotExistingFilesValidatedDone) return { skipped: true };
+  if (!xboxCfg.host) throw new Error('Xbox nicht konfiguriert');
+  const jar = gameArtifact.getExistingFilesJar(xboxCfg.romDir || '/storage/emulated/0/Roms');
+  if (!jar) throw new Error('Existing-Files-JAR fehlt im ROM-Ordner');
+  let pfn = '';
+  try {
+    const res = await xbox.listApps(xboxCfg);
+    const apps = (res && res.apps) || [];
+    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    pfn = (app && app.fullName) || '';
+  } catch (e) { log('Existing-Files: App-Suche fehlgeschlagen - nutze Fallback.'); }
+  const versionedFallback = s.installedVersion ? 'Xan.Tiramisu_' + s.installedVersion + '_x64__x81jywntpvgne' : '';
+  pfn = pfn || s.packageFallback || versionedFallback || s.familyFallback || 'Xan.Tiramisu_x81jywntpvgne';
+  const dest = 'games/' + (s.game || 'severedchains');
+  const overlayDest = 'drive_c/_z_write';
+  log('Existing-Files: verwende Paket ' + pfn);
+  try { await xbox.killApp(xboxCfg, pfn); }
+  catch (e) { log('Existing-Files: App war nicht aktiv oder liess sich nicht stoppen.'); }
+  await sleep(ctx.appStopDelayMs === undefined ? 3000 : ctx.appStopDelayMs);
+  const metadata = await existingFilesMetadata(xbox, xboxCfg, pfn, dest, overlayDest);
+  log('Existing-Files: DRGN22-Metadaten ' + JSON.stringify(metadata).slice(0, 12000));
+  if (!existingFilesMetadataHasScript(metadata)) {
+    throw new Error('Pflichtdatei files/SECT/DRGN22.BIN/1104/6 fehlt oder ist kein File: ' + JSON.stringify(metadata).slice(0, 12000));
+  }
+  log('Existing-Files: push JAR nach ' + dest);
+  await xbox.pushPath(xboxCfg, jar, pfn, dest, false, 'LocalAppData');
+  log('Existing-Files: JAR gepusht, lese config.conf');
+  let currentConfig = null;
+  let configSource = overlayDest;
+  try {
+    currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, overlayDest, 'config.conf');
+  } catch (overlayError) {
+    configSource = dest;
+    try {
+      currentConfig = await xbox.readFileFull(xboxCfg, 'LocalAppData', pfn, dest, 'config.conf');
+    } catch (baseError) {
+      throw new Error('config.conf weder im Overlay noch im Spielroot lesbar: ' + String((baseError && baseError.message) || baseError));
+    }
+  }
+  if (typeof currentConfig !== 'string') throw new Error('config.conf konnte nicht gelesen werden');
+  log('Existing-Files: Config-Quelle ' + configSource + ', Ziel ' + overlayDest);
+  const downloadDir = path.join(persistDir, 'autoloop-downloads');
+  fs.mkdirSync(downloadDir, { recursive: true });
+  const localConfig = path.join(downloadDir, 'config.conf');
+  fs.writeFileSync(localConfig, gameArtifact.withExistingFilesEnabled(currentConfig));
+  await xbox.pushPath(xboxCfg, localConfig, pfn, overlayDest, false, 'LocalAppData');
+  log('Existing-Files: aktualisierte Config gepusht');
+  s.oneShotExistingFilesValidatedDone = true;
+  fs.writeFileSync(statePath, JSON.stringify(s, null, 2));
+  return { skipped: false, pfn: pfn, jar: jar, config: localConfig, configSource: configSource, configDest: overlayDest };
 }
 
 // Fix 92d (SC logs): dlDir liegt auf dem Phone-Speicher und ueberlebt
@@ -781,6 +879,18 @@ module.exports = function start(ctx) {
     }
   }, ctx.oneShotModsRoundDelayMs || 90000);
 
+  setTimeout(function () {
+    oneShotExistingFiles({ persistDir: persistDir, xboxApi: xbox, xboxCfg: xboxCfg(), appStopDelayMs: ctx.appStopDelayMs })
+      .then(function (r) {
+        if (!r || r.skipped) return;
+        log('Existing-Files: JAR und Config gepusht (' + r.pfn + '), starte Testrunde.');
+        api.runAndNotify('Existing-Files Direct-Mode').catch(function (e) {
+          log('Existing-Files-Testrunde fehlgeschlagen: ' + ((e && e.message) || e));
+        });
+      })
+      .catch(function (e) { log('Existing-Files-Vorbereitung fehlgeschlagen: ' + ((e && e.message) || e)); });
+  }, ctx.oneShotExistingFilesDelayMs || 15000);
+
   const api = {
     runRound: runRound,
     runAndNotify: async function (reason) {
@@ -814,5 +924,6 @@ module.exports.fix89MarkerSets = FIX89_MARKER_SETS;
 module.exports.syncInstalledVersion = syncInstalledVersion;
 module.exports.selectTiramisuApp = selectTiramisuApp;
 module.exports.oneShotLogPull = oneShotLogPull;
+module.exports.oneShotExistingFiles = oneShotExistingFiles;
 module.exports.ensureModsPlaceholder = ensureModsPlaceholder;
 module.exports.oneShotModsDiag = oneShotModsDiag;
