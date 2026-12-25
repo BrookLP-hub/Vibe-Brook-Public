@@ -44,3 +44,10 @@ test('existing-files config merge appends a missing property', function () {
 
   assert.equal(updated, 'window_height=720\nuse_existing_files=true\n');
 });
+
+test('existing-files config merge can disable direct mode without changing other settings', function () {
+  const current = 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n';
+  const updated = gameArtifact.withExistingFilesValue(current, false);
+
+  assert.equal(updated, 'window_width=1280\nuse_existing_files=false\nlow_memory_unpacker=true\n');
+});
