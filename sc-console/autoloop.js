@@ -226,7 +226,7 @@ async function oneShotExistingFiles(ctx) {
   try {
     const res = await xbox.listApps(xboxCfg);
     const apps = (res && res.apps) || [];
-    const app = apps.find(function (a) { return /^Xan\.Tiramisu/i.test(a.fullName || '') || /^Xan\.Tiramisu/i.test(a.familyName || ''); }) || null;
+    const app = selectTiramisuApp(apps);
     pfn = (app && app.fullName) || '';
   } catch (e) { log('Existing-Files: App-Suche fehlgeschlagen - nutze Fallback.'); }
   const versionedFallback = s.installedVersion ? 'Xan.Tiramisu_' + s.installedVersion + '_x64__x81jywntpvgne' : '';
