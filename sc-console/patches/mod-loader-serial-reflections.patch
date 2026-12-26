@@ -1,0 +1,9 @@
+--- a/org/legendofdragoon/modloader/ModManager.java
++++ b/org/legendofdragoon/modloader/ModManager.java
+@@ -112,5 +112,6 @@
+       final Reflections reflections = new Reflections(
+         new ConfigurationBuilder()
++          .setParallel(false)
+           .addUrls(this.getClass().getClassLoader().getResource(""))
+           .addClassLoaders(this.getClass().getClassLoader()).addUrls(ClasspathHelper.forPackage("legend"))
+           .addClassLoaders(modClassLoader).addUrls(urlList)

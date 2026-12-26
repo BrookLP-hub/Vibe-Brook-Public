@@ -98,3 +98,66 @@ test('release-raw-boot: raw rebuilding is refused before download', async functi
   );
   assert.deepEqual(order, []);
 });
+
+test('release-raw-boot: exact installed release skips download and install', async function () {
+  const order = [];
+  const job = makeJob('0'.repeat(64));
+  job.skipInstallIfPresent = true;
+  job.rawBoot.tiramisuFamily = 'Xan.Tiramisu_x81jywntpvgne';
+  const ctx = {
+    xboxCfg: {},
+    xboxApi: {
+      listApps: async function () {
+        order.push('list');
+        return { apps: [{ familyName: 'Xan.Tiramisu_x81jywntpvgne', fullName: 'Xan.Tiramisu_0.2.54.69_x64__x81jywntpvgne' }] };
+      },
+      installAppx: async function () { throw new Error('install darf nicht laufen'); }
+    }
+  };
+  const out = { steps: [] };
+  const result = await releaseRawBoot.run(ctx, job, out, makeDeps(order, true));
+  assert.equal(result.ok, true);
+  assert.deepEqual(order, ['list', 'boot']);
+  assert.deepEqual(result.install, {
+    ok: true,
+    skipped: true,
+    pfn: 'Xan.Tiramisu_0.2.54.69_x64__x81jywntpvgne'
+  });
+  assert.equal(result.msixSha256, undefined);
+});
+
+test('release-raw-boot: missing exact release fails closed before download', async function () {
+  const order = [];
+  const job = makeJob('0'.repeat(64));
+  job.skipInstallIfPresent = true;
+  job.rawBoot.tiramisuFamily = 'Xan.Tiramisu_x81jywntpvgne';
+  const ctx = {
+    xboxApi: {
+      listApps: async function () {
+        order.push('list');
+        return { apps: [{ familyName: 'Other.Family', fullName: 'Xan.Tiramisu_0.2.54.69_x64__x81jywntpvgne' }] };
+      }
+    }
+  };
+  await assert.rejects(
+    releaseRawBoot.run(ctx, job, { steps: [] }, makeDeps(order, true)),
+    /Release ist nicht eindeutig installiert: v0.2.54.69/
+  );
+  assert.deepEqual(order, ['list']);
+});
+
+test('release-raw-boot: package query failure stops before download and boot', async function () {
+  const order = [];
+  const job = makeJob('0'.repeat(64));
+  job.skipInstallIfPresent = true;
+  const ctx = {
+    xboxApi: {
+      listApps: async function () { throw new Error('WDP failed'); }
+    }
+  };
+  await assert.rejects(
+    releaseRawBoot.run(ctx, job, { steps: [] }, makeDeps(order, true)),
+    /Release-Prüfung fehlgeschlagen: WDP failed/
+  );
+  assert.deepEqual(order, []);
+});

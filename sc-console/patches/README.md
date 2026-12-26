@@ -75,3 +75,11 @@ ISO unpacking` erscheinen; danach muss `ScriptPatcher` ueber die bisherige
 
 Es werden keine ISOs oder entpackten Spieldateien committed. Der Engine-JAR ist
 als ausfuehrbarer Test-Build unter `sc-console/artifacts/` enthalten.
+
+## Serialer Reflections-Scan
+
+`mod-loader-serial-reflections.patch` basiert auf den Maven-Central-Quellen von
+Mod-Loader 4.3.5 und aendert ausschließlich den Reflections-`ConfigurationBuilder`
+mit `setParallel(false)`. Die zugehörige Test-JAR liegt getrennt vom
+Kontroll-JAR unter `sc-console/artifacts/serial-reflections/`; Herleitung,
+Hashes und die lokale Mod-Scan-Prüfung stehen in deren `README.md`.
