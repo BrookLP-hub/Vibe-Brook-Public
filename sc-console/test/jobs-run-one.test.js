@@ -26,12 +26,17 @@ function cleanup() {
   }
 }
 
-function makeXboxApi(calls) {
+function makeXboxApi(calls, lockedFirstRead) {
+  let firstRead = true;
   return {
     killApp: async function (cfg, pfn) { calls.kill.push(pfn); return { ok: true }; },
     installAppx: async function (cfg, files) { calls.install.push(files); return { ok: true, files: files.length }; },
     launchApp: async function (cfg, rid, fam, pfn) { calls.launch.push(pfn); return { ok: true, message: 'gestartet ' + pfn }; },
-    readFile: async function (cfg, folder, pfn, sub, name) { calls.log.push({ pfn: pfn, sub: sub, name: name }); return { content: 'SCUWPP_PROBE stage=ok' }; },
+    readFile: async function (cfg, folder, pfn, sub, name) {
+      if (lockedFirstRead && firstRead) { firstRead = false; throw new Error('Portal HTTP 423: locked'); }
+      calls.log.push({ pfn: pfn, sub: sub, name: name });
+      return { content: 'SCUWPP_PROBE stage=ok' };
+    },
     screenshot: async function (cfg, out) { calls.shot.push(out); return { ok: true }; }
   };
 }
@@ -99,4 +104,54 @@ test('run-one: korrekter Hash -> kill/install/launch/log/screenshot, One-Shot', 
   assert.equal(second.ran, false);
   cleanup();
   fs.unlinkSync(msixPath);
+});
+
+test('run-one: killAfterWait holt das gesperrte Log nach dem Force-Stop', async function () {
+  cleanup();
+  const msixPath = path.join(os.tmpdir(), 'job-msix.bin');
+  fs.writeFileSync(msixPath, 'payload-0.1.0.3');
+  const sha = crypto.createHash('sha256').update('payload-0.1.0.3').digest('hex');
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-kill-after-wait',
+    msixPath: msixPath,
+    expectedSha256: sha,
+    killPackageFullName: 'SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2',
+    packageFullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2',
+    packageFamilyName: 'SCUWPP.Probe_jgt2thyfy5ex2',
+    logSubPath: 'LocalState/SCUWPP/probe',
+    logFileName: 'scuwpp_probe.log',
+    killAfterWait: true,
+    waitMs: 1
+  }));
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const r = await runOne({ xboxApi: makeXboxApi(calls, true), xboxCfg: {} }).run();
+  assert.equal(r.ok, true);
+  assert.equal(r.logContent, undefined);
+  assert.match(r.logContentAfterKill, /stage=ok/);
+  assert.deepEqual(calls.kill.slice(-2), ['SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2', 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2']);
+  assert.equal(calls.log.length, 1);
+  const result = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'jobs', 'result.json'), 'utf8'));
+  assert.equal(result.ok, true);
+  cleanup();
+  fs.unlinkSync(msixPath);
+});
+
+test('run-one: mode log killt ohne Installation und liest das Log', async function () {
+  cleanup();
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-log-only',
+    mode: 'log',
+    killPackageFullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2',
+    packageFullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2',
+    logSubPath: 'LocalState/SCUWPP/probe',
+    logFileName: 'scuwpp_probe.log'
+  }));
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const r = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
+  assert.equal(r.ok, true);
+  assert.equal(calls.install.length, 0);
+  assert.equal(calls.launch.length, 0);
+  assert.deepEqual(calls.kill, ['SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2', 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2']);
+  assert.match(r.logContent, /stage=ok/);
+  cleanup();
 });

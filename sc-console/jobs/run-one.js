@@ -39,6 +39,57 @@ module.exports = function (ctx) {
     const out = { job: job, steps: [], started: new Date().toISOString() };
     log('Einmal-Job gefunden: ' + (job.name || '(unbenannt)'));
     try {
+      if (job.mode === 'log') {
+        // Log-only: killt haengende Prozesse und liest deren Log. Kein
+        // Install, kein Launch — die Probe laeuft/haengt bereits aus dem
+        // freigegebenen Lauf.
+        const killList = [job.killPackageFullName, job.packageFullName].filter(Boolean);
+        for (const pfn of killList) {
+          let killed = false;
+          for (let attempt = 1; attempt <= 2 && !killed; attempt++) {
+            try {
+              await ctx.xboxApi.killApp(ctx.xboxCfg, pfn);
+              killed = true;
+              out.steps.push('kill ' + pfn + ' ok');
+              log('kill ' + pfn + ': ok');
+            } catch (e) {
+              log('kill ' + pfn + ' Versuch ' + attempt + ': ' + ((e && e.message) || e));
+              if (attempt < 2) await new Promise(function (res) { setTimeout(res, 2000); });
+            }
+          }
+        }
+        await new Promise(function (res) { setTimeout(res, 3000); });
+        try {
+          const lf = await ctx.xboxApi.readFile(ctx.xboxCfg, 'LocalAppData', job.packageFullName, job.logSubPath, job.logFileName);
+          out.logContent = lf.content;
+          out.steps.push('log gelesen');
+          log('== ' + job.logFileName + ' ==');
+          String(lf.content).split(/\r?\n/).forEach(function (l) { if (l) log('LOG|' + l); });
+        } catch (e) {
+          out.steps.push('log nicht da: ' + ((e && e.message) || e));
+          log('Log nicht da: ' + ((e && e.message) || e));
+        }
+        try {
+          const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+          await ctx.xboxApi.screenshot(ctx.xboxCfg, shot);
+          out.screenshot = shot;
+          out.steps.push('screenshot ok');
+          log('Screenshot: ' + shot);
+        } catch (e) {
+          out.steps.push('screenshot fehlgeschlagen: ' + ((e && e.message) || e));
+          log('Screenshot: ' + ((e && e.message) || e));
+        }
+        out.ok = true;
+        out.finished = new Date().toISOString();
+        try {
+          fs.renameSync(pending, path.join(dir, 'done-' + Date.now() + '.json'));
+          fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(out, null, 1));
+          log('Ergebnis: jobs/result.json; pending.json -> done');
+        } catch (e) {
+          log('Ergebnis schreiben fehlgeschlagen: ' + e.message);
+        }
+        return out;
+      }
       const msix = fs.readFileSync(job.msixPath);
       const sha = crypto.createHash('sha256').update(msix).digest('hex');
       out.msixSha256 = sha;
@@ -84,6 +135,38 @@ module.exports = function (ctx) {
         } catch (e) {
           out.steps.push('log nicht da: ' + ((e && e.message) || e));
           log('Log nicht da: ' + ((e && e.message) || e));
+        }
+      }
+
+      // Haengt die Probe, bleibt ihr Log vom Prozess gesperrt (HTTP 423).
+      // killAfterWait: Force-Stop des (ggf. noch laufenden) alten und des
+      // neuen Pakets, dann Log erneut lesen — der flush steht nun auf Platte.
+      if (job.killAfterWait && job.logSubPath && job.logFileName) {
+        const killList = [job.killPackageFullName, job.packageFullName].filter(Boolean);
+        for (const pfn of killList) {
+          let killed = false;
+          for (let attempt = 1; attempt <= 2 && !killed; attempt++) {
+            try {
+              await ctx.xboxApi.killApp(ctx.xboxCfg, pfn);
+              killed = true;
+              out.steps.push('kill-nach-wait ' + pfn + ' ok');
+              log('kill-nach-wait ' + pfn + ': ok');
+            } catch (e) {
+              log('kill-nach-wait ' + pfn + ' Versuch ' + attempt + ': ' + ((e && e.message) || e));
+              if (attempt < 2) await new Promise(function (res) { setTimeout(res, 2000); });
+            }
+          }
+        }
+        await new Promise(function (res) { setTimeout(res, 3000); });
+        try {
+          const lf = await ctx.xboxApi.readFile(ctx.xboxCfg, 'LocalAppData', job.packageFullName, job.logSubPath, job.logFileName);
+          out.logContentAfterKill = lf.content;
+          out.steps.push('log nach kill gelesen');
+          log('== ' + job.logFileName + ' (nach kill) ==');
+          String(lf.content).split(/\r?\n/).forEach(function (l) { if (l) log('LOG|' + l); });
+        } catch (e) {
+          out.steps.push('log nach kill nicht da: ' + ((e && e.message) || e));
+          log('Log nach kill nicht da: ' + ((e && e.message) || e));
         }
       }
 
