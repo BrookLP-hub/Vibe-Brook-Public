@@ -255,7 +255,7 @@ async function run(ctx, job, out) {
     const launchDir = path.join(tmp, scgame.launchDir);
     fs.mkdirSync(launchDir, { recursive: true });
     fs.writeFileSync(exePath, scgame.exe);
-    fs.writeFileSync(argsPath, scgame.buildArgs('full'));
+    fs.writeFileSync(argsPath, scgame.buildArgs('full', job.extraJvmArgs));
     fs.writeFileSync(path.join(launchDir, scgame.launchName), scgame.launchContent);
     await xbox.pushPath(cfg, exePath, pfn, dest, false, 'LocalAppData');
     await xbox.pushPath(cfg, argsPath, pfn, dest, false, 'LocalAppData');

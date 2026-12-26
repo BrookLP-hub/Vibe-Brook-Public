@@ -39,3 +39,16 @@ test('full args avoid exception-per-line logging but retain GC diagnostics', fun
   assert.equal(args.includes('exceptions=info'), false);
   assert.equal(args.includes('gc=info:file=Z:/jvm-gc.log'), true);
 });
+
+test('job-local JVM args stay before the classpath and do not change the default', function () {
+  const baseline = scgame.buildArgs('full');
+  const args = scgame.buildArgs('full', '  -XX:-ClassUnloading  ');
+  const tokens = args.split(' ');
+  const flag = tokens.indexOf('-XX:-ClassUnloading');
+  assert.ok(flag > 0);
+  assert.ok(flag < tokens.indexOf('-cp'));
+  assert.ok(flag < tokens.indexOf('legend.game.MainWindows'));
+  assert.equal(tokens.filter(function (token) { return token === '-XX:-ClassUnloading'; }).length, 1);
+  assert.equal(scgame.buildArgs('full'), baseline);
+  assert.equal(baseline.includes('-XX:-ClassUnloading'), false);
+});
