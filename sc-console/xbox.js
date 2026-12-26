@@ -737,19 +737,37 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
   const opts = options || {};
   const maxCount = Number(opts.maxCount || 40000);
   const maxBytes = Number(opts.maxBytes || 1073741824);
+  const markerPolls = Number(opts.markerPolls || 24);
   const token = sanitizeName(opts.token || String(Date.now()));
   const markerDir = String(opts.markerDir || '').replace(/^\/+|\/+$/g, '');
+  const markerSub = String(dest || '') + (markerDir ? '/' + markerDir : '');
   const markerFile = path.join(__dirname, '.push-marker-' + process.pid + '-' + token + '.txt');
   fs.writeFileSync(markerFile, 'ok\n');
   const markers = [];
+  const failedChunks = [];
   let chunk = [];
   let chunkBytes = 0;
   let chunkIndex = 0;
   let totalBytes = 0;
+  const hasMarker = async function (markerLeaf) {
+    try {
+      const listing = await listFiles(cfg, 'LocalAppData', pfn, markerSub);
+      const items = Array.isArray(listing) ? listing : ((listing && (listing.items || listing.files || listing.Entries)) || []);
+      return items.some(function (e) { return String((e && (e.name || e.Name || e.Id)) || '') === markerLeaf; });
+    } catch (e) { return false; }
+  };
   const flush = async function () {
     if (!chunk.length) return;
     chunkIndex += 1;
     const markerName = (markerDir ? markerDir + '/' : '') + 'raw-boot-' + token + '-' + chunkIndex + '.txt';
+    const markerLeaf = markerName.split('/').pop();
+    if (opts.resume && await hasMarker(markerLeaf)) {
+      markers.push({ sub: markerSub, name: markerLeaf });
+      log('Push-Chunk ' + chunkIndex + ' bereits bestaetigt: ' + chunk.length + ' Dateien');
+      chunk = [];
+      chunkBytes = 0;
+      return;
+    }
     const zipEntries = chunk.concat([{ full: markerFile, name: markerName }]);
     const temp = path.join(__dirname, '.push-' + Date.now() + '-' + chunkIndex + '.zip');
     const zipName = 'raw-boot-' + token + '-' + chunkIndex + '.zip';
@@ -760,18 +778,18 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
         if (zipped % 5000 === 0) log('ZIP-Chunk ' + chunkIndex + ': ' + zipped + '/' + zipEntries.length + ' Dateien');
       });
       await uploadFile(cfg, 'LocalAppData', pfn, dest, zipName, temp, true);
-      const markerLeaf = markerName.split('/').pop();
-      const markerSub = String(dest || '') + (markerDir ? '/' + markerDir : '');
       let found = false;
-      for (let poll = 0; poll < 120 && !found; poll++) {
+      for (let poll = 0; poll < markerPolls && !found; poll++) {
         if (poll > 0) await new Promise(function (resolve) { setTimeout(resolve, 5000); });
-        try {
-          const listing = await listFiles(cfg, 'LocalAppData', pfn, markerSub);
-          const items = Array.isArray(listing) ? listing : ((listing && (listing.items || listing.files || listing.Entries)) || []);
-          found = items.some(function (e) { return String((e && (e.name || e.Name || e.Id)) || '') === markerLeaf; });
-        } catch (e) {}
+        found = await hasMarker(markerLeaf);
       }
-      if (!found) throw new Error('ZIP-Extraktion nicht bestaetigt: ' + markerName);
+      if (!found) {
+        failedChunks.push(chunkIndex);
+        log('Push-Chunk ' + chunkIndex + ' nicht bestaetigt und uebersprungen: ' + chunk.length + ' Dateien');
+        chunk = [];
+        chunkBytes = 0;
+        return;
+      }
       markers.push({ sub: markerSub, name: markerLeaf });
       log('Push-Chunk ' + chunkIndex + ' bestaetigt: ' + chunk.length + ' Dateien');
     } finally {
@@ -793,7 +811,7 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
       try { await deleteFile(cfg, 'LocalAppData', pfn, marker.sub, marker.name); }
       catch (e) { log('Marker-Loeschung fehlgeschlagen: ' + marker.name); }
     }
-    return { ok: true, chunks: chunkIndex, files: entries.length, bytes: totalBytes };
+    return { ok: failedChunks.length === 0, chunks: chunkIndex, confirmedChunks: markers.length, failedChunks: failedChunks, files: entries.length, bytes: totalBytes };
   } finally {
     try { fs.unlinkSync(markerFile); } catch (e) {}
   }

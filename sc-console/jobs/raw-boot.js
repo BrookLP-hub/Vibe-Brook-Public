@@ -174,10 +174,10 @@ async function run(ctx, job, out) {
     if (deletion && Number(deletion.failed) > 0) throw new Error('Alter Overlay-Baum nicht vollständig gelöscht: ' + deletion.failed + ' Fehler');
     out.steps.push('alten Overlay-Baum entfernt');
 
-    const token = 'raw' + Date.now();
-    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: Number(job.maxChunkFiles || 20000), maxBytes: Number(job.maxChunkBytes || 268435456) });
+    const token = job.token || ('raw' + Date.now());
+    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: Number(job.maxChunkFiles || 20000), maxBytes: Number(job.maxChunkBytes || 268435456), markerPolls: Number(job.markerPolls || 24), resume: Boolean(job.token) });
     out.rawPush = pushed;
-    out.steps.push('raw files gepusht: ' + pushed.chunks + ' Chunks');
+    out.steps.push('raw files gepusht: ' + pushed.confirmedChunks + '/' + pushed.chunks + ' Chunks bestaetigt, fehlend: ' + pushed.failedChunks.join(', '));
     log('Raw-Push abgeschlossen: ' + JSON.stringify(pushed));
 
     const requiredListing = await xbox.listFiles(cfg, 'LocalAppData', pfn, overlayDest + '/files/SECT/DRGN22.BIN/1104');
@@ -246,8 +246,8 @@ async function run(ctx, job, out) {
     out.pulledFiles = pulled && pulled.files ? pulled.files.length : 0;
     out.steps.push('logs: ' + (pulled && pulled.message));
     if (pulled && pulled.dir) fs.writeFileSync(path.join(pulled.dir, 'raw-boot-result.json'), JSON.stringify(out, null, 1));
-    out.ok = gameStart === 'ok';
-    if (!out.ok) out.error = gameStart;
+    out.ok = gameStart === 'ok' && pushed.failedChunks.length === 0;
+    if (!out.ok) out.error = pushed.failedChunks.length ? 'Partieller Raw-Baum; Chunks fehlend: ' + pushed.failedChunks.join(', ') + '; Spielstart: ' + gameStart : gameStart;
     return out;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
