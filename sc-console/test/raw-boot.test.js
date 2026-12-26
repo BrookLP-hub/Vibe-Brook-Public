@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const rawBoot = require('../jobs/raw-boot.js');
@@ -81,6 +82,31 @@ test('raw boot selects the newest package and enforces the release version', fun
   assert.equal(rawBoot.selectAppForJob([newApp, oldApp], job), newApp);
   assert.throws(function () { rawBoot.selectAppForJob([oldApp], job); }, /erwartet 0\.2\.54\.70.*0\.2\.54\.69/);
   assert.throws(function () { rawBoot.selectAppForJob([newApp], { mode: job.mode }); }, /releaseTag/);
+});
+
+test('portal requests abort when the peer never responds', async function (t) {
+  const sockets = new Set();
+  const server = http.createServer(function () {});
+  server.on('connection', function (socket) {
+    sockets.add(socket);
+    socket.on('close', function () { sockets.delete(socket); });
+  });
+  await new Promise(function (resolve, reject) {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(async function () {
+    for (const socket of sockets) socket.destroy();
+    await new Promise(function (resolve) { server.close(resolve); });
+  });
+  const port = server.address().port;
+  async function within(promise) {
+    let timer;
+    const expired = new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error('Request wurde nicht abgebrochen')); }, 1000); });
+    try { await Promise.race([promise, expired]); } finally { clearTimeout(timer); }
+  }
+  await within(assert.rejects(rawBoot.tiramisuPoll('127.0.0.1', port, 50), /Portal-Timeout/));
+  await within(assert.rejects(rawBoot.tiramisuPost('127.0.0.1', '/launch/severedchains', port, 50), /Portal-Timeout/));
 });
 
 test('raw preflight cache avoids a second full tree walk', async function (t) {
