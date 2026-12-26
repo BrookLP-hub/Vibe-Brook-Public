@@ -122,21 +122,22 @@ function updateConfig(text) {
   return updated.join('\n') + '\n';
 }
 
-function tiramisuPoll(hostIp) {
+function tiramisuPoll(hostIp, port, timeoutMs) {
   return new Promise(function (resolve, reject) {
-    const req = http.request({ host: hostIp, port: 9127, path: '/', method: 'GET', timeout: 1200 }, function (res) {
+    const req = http.request({ host: hostIp, port: port || 9127, path: '/', method: 'GET', timeout: timeoutMs || 1200 }, function (res) {
       res.resume();
       res.on('end', function () { resolve(true); });
       res.on('error', reject);
     });
+    req.on('timeout', function () { req.destroy(new Error('Portal-Timeout')); });
     req.on('error', reject);
     req.end();
   });
 }
 
-function tiramisuPost(hostIp, urlPath) {
+function tiramisuPost(hostIp, urlPath, port, timeoutMs) {
   return new Promise(function (resolve, reject) {
-    const req = http.request({ host: hostIp, port: 9127, path: urlPath, method: 'POST', timeout: 15000 }, function (res) {
+    const req = http.request({ host: hostIp, port: port || 9127, path: urlPath, method: 'POST', timeout: timeoutMs || 15000 }, function (res) {
       let data = '';
       res.on('data', function (chunk) { data += chunk; });
       res.on('end', function () {
@@ -144,6 +145,7 @@ function tiramisuPost(hostIp, urlPath) {
         else resolve(data);
       });
     });
+    req.on('timeout', function () { req.destroy(new Error('Portal-Timeout')); });
     req.on('error', reject);
     req.end();
   });
@@ -309,4 +311,4 @@ async function run(ctx, job, out) {
   }
 }
 
-module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, clearDiagnosticLogs: clearDiagnosticLogs, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath, selectAppForJob: selectAppForJob };
+module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, clearDiagnosticLogs: clearDiagnosticLogs, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath, selectAppForJob: selectAppForJob, tiramisuPoll: tiramisuPoll, tiramisuPost: tiramisuPost };
