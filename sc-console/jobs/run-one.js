@@ -152,6 +152,35 @@ module.exports = function (ctx) {
           const probeDir = path.join(persistDir, 'wp2-probe-' + Date.now());
           try { fs.mkdirSync(probeDir, { recursive: true }); } catch (e) { log('Probe-Persist-Dir nicht anlegbar: ' + e.message); }
           let k = 0;
+          const persist = function (name, content) {
+            const safe = String(name).replace(/[^a-z0-9_.-]/gi, '_') + '.' + (k++) + '.txt';
+            if (probeDir) { try { fs.writeFileSync(path.join(probeDir, safe), String(content)); } catch (e2) { log('Probe-Log nicht sicherbar: ' + e2.message); } }
+          };
+          // Host-tiramisu.log (letzte 64k via readFile) - Host-Sicht des Boots
+          try {
+            const t = await xbox.readFile(cfg, 'LocalAppData', pfn, '', 'tiramisu.log');
+            out.hostLogTail = t.content;
+            persist('tiramisu.log.tail', t.content);
+            log('== tiramisu.log (Host, letzte 64k) ==');
+            String(t.content).split(/\r?\n/).forEach(function (l, i) { if (l && i < 60) log('LOG|' + l.slice(0, 300)); });
+          } catch (e) { log('tiramisu.log nicht lesbar: ' + String((e && e.message) || e).slice(0, 160)); }
+          // hs_err_pid*.log aus drive_c/Temp (C:\Temp des Gastes)
+          try {
+            const lst = await xbox.listFiles(cfg, 'LocalAppData', pfn, 'drive_c/Temp');
+            const arr = Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
+            const hsErrs = arr.filter(function (e) { return /hs_err_pid/i.test(String((e && (e.name || e.Name)) || '')); });
+            log('drive_c/Temp: ' + arr.length + ' Eintraege, ' + hsErrs.length + ' hs_err');
+            out.tempEntries = arr.map(function (e) { return String((e && (e.name || e.Name)) || '?'); });
+            for (const f of hsErrs.slice(-3)) {
+              const nm = String((f && (f.name || f.Name)) || '');
+              try {
+                const r = await xbox.readFile(cfg, 'LocalAppData', pfn, 'drive_c/Temp', nm);
+                persist(nm, r.content);
+                log('== ' + nm + ' (letzte 64k) ==');
+                String(r.content).split(/\r?\n/).forEach(function (l, i) { if (l && i < 70) log('LOG|' + l.slice(0, 300)); });
+              } catch (e) { log('hs_err nicht lesbar (' + nm + '): ' + String((e && e.message) || e).slice(0, 160)); }
+            }
+          } catch (e) { log('drive_c/Temp nicht listbar: ' + String((e && e.message) || e).slice(0, 160)); }
           for (const lf of [['drive_c/_z_write', 'guest-console.log'], ['drive_c/_z_write', 'tiramisu_startup_crash.log'], ['drive_c/_z_write/jdk25/bin', 'tiramisu_startup_crash.log']]) {
             try {
               const r = await xbox.readFile(cfg, 'LocalAppData', pfn, lf[0], lf[1]);
