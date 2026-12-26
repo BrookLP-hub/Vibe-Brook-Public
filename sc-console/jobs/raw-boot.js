@@ -180,21 +180,28 @@ async function run(ctx, job, out) {
     }
 
     const token = job.token || ('raw' + Date.now());
-    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, {
-      token: token,
-      markerDir: 'files',
-      maxCount: Number(job.maxChunkFiles || 20000),
-      maxBytes: Number(job.maxChunkBytes || 268435456),
-      markerPolls: Number(job.markerPolls || 24),
-      resume: Boolean(job.token),
-      assumeConfirmedChunks: job.assumeConfirmedChunks || [],
-      splitChunks: job.splitChunks || [],
-      subchunkMaxCount: Number(job.subchunkMaxCount || 2000),
-      subchunkMaxBytes: Number(job.subchunkMaxBytes || 33554432)
-    });
+    let pushed;
+    if (job.skipRawPush) {
+      pushed = { ok: true, skipped: true, chunks: 0, confirmedChunks: 0, assumedChunks: job.assumeConfirmedChunks || [], failedChunks: [], files: plan.length, bytes: 0 };
+      out.steps.push('raw upload uebersprungen: vorherige Chunks und Direkt-Repair verwenden');
+      log('Raw-Push uebersprungen: ' + JSON.stringify(pushed));
+    } else {
+      pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, {
+        token: token,
+        markerDir: 'files',
+        maxCount: Number(job.maxChunkFiles || 20000),
+        maxBytes: Number(job.maxChunkBytes || 268435456),
+        markerPolls: Number(job.markerPolls || 24),
+        resume: Boolean(job.token),
+        assumeConfirmedChunks: job.assumeConfirmedChunks || [],
+        splitChunks: job.splitChunks || [],
+        subchunkMaxCount: Number(job.subchunkMaxCount || 2000),
+        subchunkMaxBytes: Number(job.subchunkMaxBytes || 33554432)
+      });
+      out.steps.push('raw files gepusht: ' + pushed.confirmedChunks + '/' + pushed.chunks + ' Chunks bestaetigt, fehlend: ' + pushed.failedChunks.join(', '));
+      log('Raw-Push abgeschlossen: ' + JSON.stringify(pushed));
+    }
     out.rawPush = pushed;
-    out.steps.push('raw files gepusht: ' + pushed.confirmedChunks + '/' + pushed.chunks + ' Chunks bestaetigt, fehlend: ' + pushed.failedChunks.join(', '));
-    log('Raw-Push abgeschlossen: ' + JSON.stringify(pushed));
 
     const requiredListing = await xbox.listFiles(cfg, 'LocalAppData', pfn, overlayDest + '/files/SECT/DRGN22.BIN/1104');
     const requiredItems = Array.isArray(requiredListing) ? requiredListing : ((requiredListing && (requiredListing.items || requiredListing.files || requiredListing.Entries)) || []);
