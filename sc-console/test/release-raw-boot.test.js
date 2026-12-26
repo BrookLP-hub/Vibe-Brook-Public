@@ -126,7 +126,7 @@ test('release-raw-boot: exact installed release skips download and install', asy
   assert.equal(result.msixSha256, undefined);
 });
 
-test('release-raw-boot: missing exact release fails closed before download', async function () {
+test('release-raw-boot: exact release uses the raw-boot family fallback', async function () {
   const order = [];
   const job = makeJob('0'.repeat(64));
   job.skipInstallIfPresent = true;
@@ -136,12 +136,32 @@ test('release-raw-boot: missing exact release fails closed before download', asy
       listApps: async function () {
         order.push('list');
         return { apps: [{ familyName: 'Other.Family', fullName: 'Xan.Tiramisu_0.2.54.69_x64__x81jywntpvgne' }] };
+      },
+      installAppx: async function () { throw new Error('install darf nicht laufen'); }
+    }
+  };
+  const result = await releaseRawBoot.run(ctx, job, { steps: [] }, makeDeps(order, true));
+  assert.equal(result.ok, true);
+  assert.equal(result.install.skipped, true);
+  assert.deepEqual(order, ['list', 'boot']);
+});
+
+test('release-raw-boot: missing exact release fails closed with visible candidates', async function () {
+  const order = [];
+  const job = makeJob('0'.repeat(64));
+  job.skipInstallIfPresent = true;
+  job.rawBoot.tiramisuFamily = 'Xan.Tiramisu_x81jywntpvgne';
+  const ctx = {
+    xboxApi: {
+      listApps: async function () {
+        order.push('list');
+        return { apps: [{ familyName: 'Xan.Tiramisu_x81jywntpvgne', fullName: 'Xan.Tiramisu_0.2.54.70_x64__x81jywntpvgne' }] };
       }
     }
   };
   await assert.rejects(
     releaseRawBoot.run(ctx, job, { steps: [] }, makeDeps(order, true)),
-    /Release ist nicht eindeutig installiert: v0.2.54.69/
+    /Release ist nicht eindeutig installiert: v0.2.54.69; sichtbar: Xan.Tiramisu_0.2.54.70_x64__x81jywntpvgne/
   );
   assert.deepEqual(order, ['list']);
 });

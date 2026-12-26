@@ -1,5 +1,5 @@
 {
-  "name": "sc-071-serial-reflections-1",
+  "name": "sc-071-serial-reflections-2",
   "mode": "sc-release-raw-boot",
   "releaseTag": "v0.2.54.71",
   "msixUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.71/Tiramisu.msix",
@@ -9,7 +9,7 @@
   "rawBoot": {
     "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
     "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-    "token": "raw071serialreflections20261226a",
+    "token": "raw071serialreflections20261226b",
     "skipRawPush": true,
     "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
     "freshLogs": true,
