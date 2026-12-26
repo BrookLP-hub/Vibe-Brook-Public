@@ -1,16 +1,22 @@
 {
-  "name": "raw-files-boot-flush-control-1",
-  "mode": "sc-raw-boot",
-  "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
-  "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-  "token": "raw1798270074602",
-  "skipRawPush": true,
-  "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
-  "freshLogs": true,
-  "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
-  "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
-  "game": "severedchains",
-  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "waitMs": 90000,
-  "saveRoot": "/storage/emulated/0/XboxLogs"
+  "name": "sc-069-paint-control-1",
+  "mode": "sc-release-raw-boot",
+  "releaseTag": "v0.2.54.69",
+  "msixUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.69/Tiramisu.msix",
+  "certUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.69/dev.cer",
+  "expectedSha256": "9af822dd3c6efa11e3664485429370d59e9c17c3e2617797c093421af150a950",
+  "rawBoot": {
+    "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
+    "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
+    "token": "raw0691798283185237",
+    "skipRawPush": true,
+    "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
+    "freshLogs": true,
+    "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
+    "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
+    "game": "severedchains",
+    "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
+    "waitMs": 90000,
+    "saveRoot": "/storage/emulated/0/XboxLogs"
+  }
 }
