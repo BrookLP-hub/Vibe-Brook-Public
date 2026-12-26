@@ -45,6 +45,8 @@ module.exports = function (ctx) {
         Object.assign(out, await require('./raw-plan-slice').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
       } else if (job.mode === 'sc-xbox-list') {
         Object.assign(out, await require('./xbox-list').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
+      } else if (job.mode === 'sc-xbox-remove-empty-dirs') {
+        Object.assign(out, await require('./xbox-remove-empty-dirs').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
       } else if (job.mode === 'sc-disc4-diff') {
         Object.assign(out, await require('./disc4-diff').run(job, out));
       } else if (job.mode === 'log') {
