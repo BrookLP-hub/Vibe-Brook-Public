@@ -1,12 +1,15 @@
 {
-  "name": "raw-chunk5-direct-repair-3",
-  "mode": "sc-raw-plan-slice",
+  "name": "raw-files-boot-after-direct-repair-1",
+  "mode": "sc-raw-boot",
+  "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
   "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-  "startIndex": 62374,
-  "count": 6,
-  "push": true,
-  "zipFallback": true,
-  "verifyPolls": 24,
+  "token": "raw1798270074602",
+  "skipRawPush": true,
+  "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
+  "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
+  "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
+  "game": "severedchains",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-direct-repair.json"
+  "waitMs": 90000,
+  "saveRoot": "/storage/emulated/0/XboxLogs"
 }
