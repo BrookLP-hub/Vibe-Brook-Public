@@ -41,6 +41,8 @@ module.exports = function (ctx) {
     try {
       if (job.mode === 'sc-raw-boot') {
         Object.assign(out, await require('./raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
+      } else if (job.mode === 'sc-disc4-diff') {
+        Object.assign(out, await require('./disc4-diff').run(job, out));
       } else if (job.mode === 'log') {
         // Log-only: killt haengende Prozesse und liest deren Log. Kein
         // Install, kein Launch — die Probe laeuft/haengt bereits aus dem
