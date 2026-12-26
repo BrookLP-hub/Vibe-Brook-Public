@@ -59,3 +59,13 @@ geladen und die Event-Verarbeitung gestartet. Kurz danach trat jedoch erneut
 `0xc0000374` bei einer 16-Byte-Allokation auf (`seq=159568`, Detector
 `jvm.dll+0x7a2542`). Kein Lauf erreichte den Renderer oder einen Present;
 die serielle Reflections-Änderung ist daher kein Gesamtfix.
+
+Die Gegenprobe mit dem originalen Kontroll-JAR und ebenfalls
+`-XX:-ClassUnloading` (`2026-12-26T13-10-17-306Z`) lud `lod` und `turn_order`,
+stürzte aber vor dem Abschluss von `lod_core` mit frischem `hs_err_pid4044.log`
+ab. Bei `jvm.dll+0x80c4a0` las `Hardware`/`MethodHandleNatives.resolve` die
+Adresse `0x11` mit `RBX=9` im `ResolvedMethodTable::find_method`-Pfad. Der
+vorhandene Dump zeigt `next=9`, `state=allocated`, `alloc_tid=6320`,
+`free_seq=0` und den lesenden Crash-Thread 1824. Damit verändert die serielle
+Variante Fortschritt und Fehlerstelle, aber nicht die zugrunde liegende
+Hash-Tabellen-/Heap-Korruption; ein gemeinsamer Schreiber ist weiter unbelegt.
