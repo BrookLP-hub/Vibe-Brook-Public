@@ -32,6 +32,11 @@ stabil und familietauglich bleiben soll.
   Mittel passagen über den Homedroid-Dateibrowser lesbar.
 - **Dateien**: Upload in den ROM-Ordner (mit ROM-Sortierung), Vorschau
   (letzte 64k) und Download aus XboxLogs/Roms/sc-console.
+- **Kontrollierter Release-Raw-Boot**: Jobmodus `sc-release-raw-boot` lädt
+  `msixUrl` und `certUrl` direkt auf dem Phone, erzwingt den MSIX-SHA-256 und
+  installiert über WDP. Danach läuft der vorhandene Raw-Boot mit dem unter
+  `rawBoot` angegebenem JAR. `skipRawPush=true` und `expectedJarSha256` sind
+  Pflicht; der Autoloop bleibt für diesen Start deaktiviert.
 
 ## Setup (Homedroid-Dashboard)
 

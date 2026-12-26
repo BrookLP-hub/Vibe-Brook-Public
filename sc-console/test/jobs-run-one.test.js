@@ -155,3 +155,52 @@ test('run-one: mode log killt ohne Installation und liest das Log', async functi
   assert.match(r.logContent, /stage=ok/);
   cleanup();
 });
+
+test('run-one: release mode installs before the injected controlled raw boot', async function () {
+  cleanup();
+  const order = [];
+  const sha = crypto.createHash('sha256').update('release-msix').digest('hex');
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-release-raw-boot',
+    mode: 'sc-release-raw-boot',
+    releaseTag: 'v0.2.54.69',
+    msixUrl: 'https://example.invalid/Tiramisu.msix',
+    certUrl: 'https://example.invalid/dev.cer',
+    expectedSha256: sha,
+    rawBoot: {
+      skipRawPush: true,
+      expectedJarSha256: 'f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a'
+    }
+  }));
+  const deps = {
+    downloadFile: async function (url, dest) {
+      order.push('download:' + url);
+      fs.writeFileSync(dest, url.endsWith('.msix') ? 'release-msix' : 'release-cert');
+    },
+    rawBootRun: async function (ctx, job, out) {
+      order.push('boot');
+      assert.equal(job.skipRawPush, true);
+      out.ok = true;
+      return out;
+    }
+  };
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const xboxApi = makeXboxApi(calls);
+  const originalInstall = xboxApi.installAppx;
+  xboxApi.installAppx = async function (cfg, files) {
+    order.push('install');
+    return originalInstall(cfg, files);
+  };
+  const r = await runOne({ xboxApi: xboxApi, xboxCfg: {}, releaseRawBootDeps: deps }).run();
+  assert.equal(r.ok, true);
+  assert.equal(r.msixSha256, sha);
+  assert.deepEqual(order, [
+    'download:https://example.invalid/Tiramisu.msix',
+    'download:https://example.invalid/dev.cer',
+    'install',
+    'boot'
+  ]);
+  assert.equal(calls.install.length, 1);
+  assert.equal(fs.existsSync(calls.install[0][0]), false);
+  cleanup();
+});

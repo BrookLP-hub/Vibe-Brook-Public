@@ -39,7 +39,9 @@ module.exports = function (ctx) {
     const out = { job: job, steps: [], started: new Date().toISOString() };
     log('Einmal-Job gefunden: ' + (job.name || '(unbenannt)'));
     try {
-      if (job.mode === 'sc-raw-boot') {
+      if (job.mode === 'sc-release-raw-boot') {
+        Object.assign(out, await require('./release-raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out, ctx.releaseRawBootDeps));
+      } else if (job.mode === 'sc-raw-boot') {
         Object.assign(out, await require('./raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
       } else if (job.mode === 'sc-raw-plan-slice') {
         Object.assign(out, await require('./raw-plan-slice').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
