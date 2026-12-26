@@ -175,7 +175,7 @@ async function run(ctx, job, out) {
     out.steps.push('alten Overlay-Baum entfernt');
 
     const token = 'raw' + Date.now();
-    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: 40000, maxBytes: 1073741824 });
+    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: Number(job.maxChunkFiles || 20000), maxBytes: Number(job.maxChunkBytes || 268435456) });
     out.rawPush = pushed;
     out.steps.push('raw files gepusht: ' + pushed.chunks + ' Chunks');
     log('Raw-Push abgeschlossen: ' + JSON.stringify(pushed));

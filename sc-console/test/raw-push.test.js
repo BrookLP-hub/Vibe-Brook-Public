@@ -53,3 +53,15 @@ test('pushEntries chunks large file sets and confirms every extraction', async f
   assert.equal(deletes.length, 3);
   assert.equal(posts.every(function (p) { return p.includes('extract=true'); }), true);
 });
+
+test('crc32File matches the standard CRC-32', async function (t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-crc-test-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const file = path.join(dir, 'crc.bin');
+  fs.writeFileSync(file, '123456789');
+  assert.equal(await xbox.crc32File(file), 0xcbf43926);
+  const large = path.join(dir, 'large.bin');
+  const content = Buffer.alloc(1024 * 1024, 7);
+  fs.writeFileSync(large, content);
+  assert.equal(await xbox.crc32File(large), 0xa4f67ef7);
+});

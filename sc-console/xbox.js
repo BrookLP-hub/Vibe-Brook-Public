@@ -8,6 +8,7 @@
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 function log(msg) { console.log(new Date().toISOString(), '[xbox]', msg); }
 
@@ -252,9 +253,15 @@ function crc32Update(crc, buf) {
 function crc32File(file) {
   return new Promise(function (resolve, reject) {
     const rs = fs.createReadStream(file);
-    let crc = 0xffffffff;
-    rs.on('data', function (chunk) { crc = crc32Update(crc, chunk); });
-    rs.on('end', function () { resolve((crc ^ 0xffffffff) >>> 0); });
+    if (typeof zlib.crc32 === 'function') {
+      let crc = 0;
+      rs.on('data', function (chunk) { crc = zlib.crc32(chunk, crc); });
+      rs.on('end', function () { resolve(crc >>> 0); });
+    } else {
+      let crc = 0xffffffff;
+      rs.on('data', function (chunk) { crc = crc32Update(crc, chunk); });
+      rs.on('end', function () { resolve((crc ^ 0xffffffff) >>> 0); });
+    }
     rs.on('error', reject);
   });
 }
@@ -734,7 +741,11 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
     const temp = path.join(__dirname, '.push-' + Date.now() + '-' + chunkIndex + '.zip');
     const zipName = 'raw-boot-' + token + '-' + chunkIndex + '.zip';
     try {
-      await buildZip(temp, zipEntries);
+      let zipped = 0;
+      await buildZip(temp, zipEntries, function () {
+        zipped += 1;
+        if (zipped % 5000 === 0) log('ZIP-Chunk ' + chunkIndex + ': ' + zipped + '/' + zipEntries.length + ' Dateien');
+      });
       await uploadFile(cfg, 'LocalAppData', pfn, dest, zipName, temp, true);
       const markerLeaf = markerName.split('/').pop();
       const markerSub = String(dest || '') + (markerDir ? '/' + markerDir : '');
@@ -775,4 +786,4 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
   }
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, pushEntries: pushEntries, collectFiles: collectFiles, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, pushEntries: pushEntries, collectFiles: collectFiles, crc32File: crc32File, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
