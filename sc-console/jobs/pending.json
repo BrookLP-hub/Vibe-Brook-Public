@@ -1,11 +1,12 @@
 {
-  "name": "xbox-remove-empty-xa-dirs-2",
-  "mode": "sc-xbox-remove-empty-dirs",
+  "name": "raw-chunk5-direct-repair-3",
+  "mode": "sc-raw-plan-slice",
+  "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
+  "startIndex": 62374,
+  "count": 6,
+  "push": true,
+  "zipFallback": true,
+  "verifyPolls": 24,
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "paths": [
-    "drive_c/_z_write/files/XA/LODXA01.XA",
-    "drive_c/_z_write/files/XA/LODXA02.XA",
-    "drive_c/_z_write/files/XA/LODXA03.XA"
-  ],
-  "outputPath": "/storage/emulated/0/sc-console/xbox-remove-empty-xa-dirs.json"
+  "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-direct-repair.json"
 }
