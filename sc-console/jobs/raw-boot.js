@@ -169,10 +169,15 @@ async function run(ctx, job, out) {
     await stopApp(xbox, cfg, pfn, out);
     await sleep(3000);
 
-    const deletion = await xbox.deleteTree(cfg, 'LocalAppData', pfn, overlayDest + '/files');
-    out.oldOverlayDelete = deletion;
-    if (deletion && Number(deletion.failed) > 0) throw new Error('Alter Overlay-Baum nicht vollständig gelöscht: ' + deletion.failed + ' Fehler');
-    out.steps.push('alten Overlay-Baum entfernt');
+    if (job.token) {
+      out.oldOverlayDelete = { skipped: true, reason: 'resume' };
+      out.steps.push('altbaum delete bei resume uebersprungen');
+    } else {
+      const deletion = await xbox.deleteTree(cfg, 'LocalAppData', pfn, overlayDest + '/files');
+      out.oldOverlayDelete = deletion;
+      if (deletion && Number(deletion.failed) > 0) throw new Error('Alter Overlay-Baum nicht vollständig gelöscht: ' + deletion.failed + ' Fehler');
+      out.steps.push('alten Overlay-Baum entfernt');
+    }
 
     const token = job.token || ('raw' + Date.now());
     const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: Number(job.maxChunkFiles || 20000), maxBytes: Number(job.maxChunkBytes || 268435456), markerPolls: Number(job.markerPolls || 24), resume: Boolean(job.token) });
