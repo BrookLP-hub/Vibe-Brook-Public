@@ -1,12 +1,15 @@
 {
-  "name": "raw-chunk5-direct-repair-2",
-  "mode": "sc-raw-plan-slice",
-  "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-  "startIndex": 62374,
-  "count": 6,
-  "push": true,
-  "zipFallback": true,
-  "verifyPolls": 48,
+  "name": "xbox-xa-collision-list-1",
+  "mode": "sc-xbox-list",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-direct-repair.json"
+  "paths": [
+    "drive_c/_z_write/files/XA",
+    "drive_c/_z_write/files/XA/LODXA00.XA",
+    "drive_c/_z_write/files/XA/LODXA01.XA",
+    "drive_c/_z_write/files/XA/LODXA02.XA",
+    "drive_c/_z_write/files/XA/LODXA03.XA",
+    "drive_c/_z_write/files/SUBMAP/NEWROOT.RDT",
+    "drive_c/_z_write/files/SYSTEM.CNF"
+  ],
+  "outputPath": "/storage/emulated/0/sc-console/xbox-xa-collision-list.json"
 }
