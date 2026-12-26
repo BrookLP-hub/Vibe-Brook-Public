@@ -713,4 +713,4 @@ async function pullLogs(cfg, pfn, saveRoot) {
   return { ok: okCount > 0, dir: outDir, files: files, message: (okCount ? okCount + ' Log-Datei(en) gesichert in ' : 'KEINE Log-Dateien gesichert (alle Leseversuche fehlgeschlagen), Ordner ') + outDir };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };

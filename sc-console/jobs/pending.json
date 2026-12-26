@@ -1,6 +1,6 @@
 {
-  "name": "wp2-probe-console-post-reboot-3",
-  "mode": "probe-console",
-  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "saveRoot": "/storage/emulated/0/XboxLogs"
+  "name": "wp2-cleanup-clean-boot",
+  "mode": "sc-clean-boot",
+  "game": "severedchains",
+  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne"
 }

@@ -90,7 +90,86 @@ module.exports = function (ctx) {
         }
         return out;
       }
-      if (job.mode === 'probe-console') {
+      if (job.mode === 'sc-clean-boot') {
+        // WP2 Cleanup + nackter Tiramisu-Boot (Dirigent): Versuch 0 pushte
+        // Auto-Start-Dateien; seitdem reisst der SC-Autolaunch-Crash die
+        // ganze App mit (9127 nie oben). Hier: (1) Startdateien vom Versuch 0
+        // loeschen (tiramisu_exe.txt, tiramisu_args.txt, .tiramisu/steam-
+        // launch-exe.txt in games/severedchains), (2) Listing vorher/nachher,
+        // (3) nackter App-Launch, Poll 9127 bis 120 s. Config use_existing_files
+        // und files/version bleiben UNANGETASTET. Kein ISO-Zugriff.
+        const xbox = ctx.xboxApi;
+        const cfg = ctx.xboxCfg || {};
+        const host = String(cfg.host || '').trim();
+        if (!host) throw new Error('Xbox nicht konfiguriert');
+        const sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+        const game = job.game || 'severedchains';
+        const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+        const dest = 'games/' + game;
+        let pfn = job.tiramisuFullName || '';
+        try {
+          const res = await xbox.listApps(cfg);
+          const app = ((res && res.apps) || []).find(function (a) { return /Tiramisu/i.test(String((a && (a.fullName || a.name)) || '')); });
+          if (app && app.fullName) pfn = app.fullName;
+        } catch (e) { log('App-Suche fehlgeschlagen: ' + String((e && e.message) || e)); }
+        pfn = pfn || family;
+        out.pfn = pfn;
+        const listNames = async function (sub) {
+          try {
+            const res = await xbox.listFiles(cfg, 'LocalAppData', pfn, sub);
+            const arr = Array.isArray(res) ? res : ((res && (res.items || res.files || res.Entries)) || []);
+            return arr.map(function (e) { return String((e && (e.name || e.Name || e.Id)) || '?') + (Number((e && (e.type !== undefined ? e.type : e.Type))) === 32 ? '' : '/'); });
+          } catch (e) { return ['LISTE FEHLGESCHLAGEN: ' + String((e && e.message) || e).slice(0, 120)]; }
+        };
+        out.before = { root: await listNames(dest), tiramisuDir: await listNames(dest + '/.tiramisu') };
+        log('vorher: ' + dest + ' = [' + out.before.root.join(', ') + '] ; .tiramisu = [' + out.before.tiramisuDir.join(', ') + ']');
+        const targets = [
+          [dest, 'tiramisu_exe.txt'],
+          [dest, 'tiramisu_args.txt'],
+          [dest + '/.tiramisu', 'steam-launch-exe.txt']
+        ];
+        out.deleted = [];
+        for (const t of targets) {
+          try { await xbox.deleteFile(cfg, 'LocalAppData', pfn, t[0], t[1]); out.deleted.push(t[0] + '/' + t[1]); log('geloescht: ' + t[0] + '/' + t[1]); }
+          catch (e) { out.deleted.push('FEHLGESCHLAGEN ' + t[0] + '/' + t[1] + ': ' + String((e && e.message) || e).slice(0, 120)); log('loeschen fehlgeschlagen (' + t[0] + '/' + t[1] + '): ' + String((e && e.message) || e).slice(0, 160)); }
+        }
+        out.after = { root: await listNames(dest), tiramisuDir: await listNames(dest + '/.tiramisu') };
+        log('nachher: ' + dest + ' = [' + out.after.root.join(', ') + '] ; .tiramisu = [' + out.after.tiramisuDir.join(', ') + ']');
+        // Nackter Boot: App-Stopp, Launch, Poll 9127 bis 120 s
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+        await sleep(3000);
+        await xbox.launchApp(cfg, null, family, pfn);
+        out.steps.push('app gestartet (nackt, ohne Auto-Start-Dateien)');
+        log('nackter App-Launch: ' + pfn);
+        const http = require('http');
+        const portalGet = function () {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1500 }, function (r) { r.resume(); res('up'); });
+            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        let portalUp = false;
+        let polls = 0;
+        for (let poll = 0; poll < 120 && !portalUp; poll++) {
+          if (poll > 0) await sleep(1000);
+          try { await portalGet(); portalUp = true; } catch (e) { /* weiter */ }
+          polls = poll + 1;
+        }
+        out.portal9127Up = portalUp;
+        out.portalPolls = polls;
+        out.steps.push(portalUp ? 'portal 9127 UP nach ' + polls + ' s' : 'portal 9127 DOWN nach ' + polls + ' s');
+        log(portalUp ? 'Portal 9127 ANTWORTET (nach ~' + polls + ' s)' : 'Portal 9127 antwortet NICHT (120 s)');
+        try {
+          const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+          await xbox.screenshot(cfg, shot);
+          out.screenshot = shot;
+        } catch (e) { /* optional */ }
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+        out.ok = portalUp;
+        if (!portalUp) out.error = 'Portal 9127 auch nach Cleanup + nacktem Boot DOWN';
+      } else if (job.mode === 'probe-console') {
         // Konsolen-Reichweiten-Probe NACH Reboot (Dirigent): WDP 11443 via
         // listApps, App-Start, Portal-9127-Poll — KEIN Spielstart, KEIN
         // Jar-/Config-/Version-Push, KEIN ISO-Zugriff. Bei Portal-aus werden
