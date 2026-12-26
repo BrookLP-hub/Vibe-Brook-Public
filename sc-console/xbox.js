@@ -622,17 +622,47 @@ async function pullLogs(cfg, pfn, saveRoot) {
   // erreichte die Classlib-Init (zip.dll-Bind im tiramisu.log) - laut
   // hotspot threads.cpp:490 laeuft LogConfiguration::initialize VOR
   // Arguments::parse, das File-Open MUSS also erfolgreich gewesen sein.
-  const scanDirs = [
-    { sub: '' },
-    { sub: 'drive_c' },
-    { sub: 'drive_c/_z_write' },
-    { sub: 'drive_c/_z_write/jdk25/bin' },
-    { sub: 'drive_c/_z_write/logs' },
-    { sub: 'drive_c/_z_write/crash-reports' },
-    { sub: 'drive_c/Temp' },
-    { sub: 'games/severedchains' },
-    { sub: 'games/severedchains/logs' }
+  // Dynamischer Verzeichnis-Scan: Die festen Tiramisu-Pfade bleiben als Seeds,
+  // aber jedes andere Paket (z.B. SCUWPP-Probe mit SDL_GetPrefPath-Unterordnern)
+  // wird per BFS bis Tiefe 3 vollstaendig durchsucht. So findet der Pull Logs
+  // in beliebigen LocalState-Unterverzeichnissen des gewaehlten Pakets.
+  const seedDirs = [
+    '',
+    'drive_c',
+    'drive_c/_z_write',
+    'drive_c/_z_write/jdk25/bin',
+    'drive_c/_z_write/logs',
+    'drive_c/_z_write/crash-reports',
+    'drive_c/Temp',
+    'games/severedchains',
+    'games/severedchains/logs'
   ];
+  const MAX_DEPTH = 3;
+  const MAX_DIRS = 60;
+  const scanDirs = [];
+  const seen = {};
+  const queue = seedDirs.map(function (sub) { return { sub: sub, depth: sub ? sub.split('/').length : 0 }; });
+  for (const s of queue) seen[s.sub] = true;
+  while (queue.length && scanDirs.length < MAX_DIRS) {
+    const d = queue.shift();
+    scanDirs.push(d);
+    if (d.depth >= MAX_DEPTH) continue;
+    try {
+      const lst = await listFiles(cfg, 'LocalAppData', pfn, d.sub);
+      const arr = Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
+      for (const e of arr) {
+        const nm = String((e && (e.name || e.Name || e.FileName)) || '');
+        const t = (e && (e.type !== undefined ? e.type : e.Type));
+        const isDir = t !== undefined && Number(t) === 16;  // FILE_ATTRIBUTE_DIRECTORY
+        if (!nm || !isDir) continue;
+        const child = (d.sub ? d.sub + '/' : '') + nm;
+        if (seen[child]) continue;
+        seen[child] = true;
+        queue.push({ sub: child, depth: d.depth + 1 });
+      }
+    } catch (e) { /* unlesbare Zweige ueberspringen */ }
+  }
+  log('Pull: scanne ' + scanDirs.length + ' Verzeichnisse (dynamisch, Tiefe <= ' + MAX_DEPTH + ')');
   const wanted = [
     { sub: '', name: 'tiramisu.log' },
     { sub: 'drive_c/_z_write/jdk25/bin', name: 'tiramisu_startup_crash.log' }
