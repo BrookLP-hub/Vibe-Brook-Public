@@ -1,7 +1,11 @@
 {
-  "name": "xbox-remove-empty-xa-dir-probe-1",
+  "name": "xbox-remove-empty-xa-dirs-2",
   "mode": "sc-xbox-remove-empty-dirs",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "paths": ["drive_c/_z_write/files/XA/LODXA00.XA"],
-  "outputPath": "/storage/emulated/0/sc-console/xbox-remove-empty-xa-dir-probe.json"
+  "paths": [
+    "drive_c/_z_write/files/XA/LODXA01.XA",
+    "drive_c/_z_write/files/XA/LODXA02.XA",
+    "drive_c/_z_write/files/XA/LODXA03.XA"
+  ],
+  "outputPath": "/storage/emulated/0/sc-console/xbox-remove-empty-xa-dirs.json"
 }
