@@ -1,5 +1,5 @@
 {
-  "name": "wp2-ab-run1-normal-gate",
+  "name": "wp2-ab-run1-normal",
   "mode": "sc-ab",
   "variant": "normal",
   "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
