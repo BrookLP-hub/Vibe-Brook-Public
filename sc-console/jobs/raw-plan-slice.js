@@ -1,10 +1,15 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 function log(message) {
   console.log(new Date().toISOString(), '[raw-plan-slice]', message);
+}
+
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
 function destinationFor(entryName, overlayDest) {
@@ -32,6 +37,45 @@ async function selectEntries(job) {
   }
   if (!selected.length) throw new Error('Slice liegt ausserhalb des Raw-Plans');
   return selected;
+}
+
+async function verifyEntry(xbox, cfg, pfn, dest, entry) {
+  const listing = await xbox.listFiles(cfg, 'LocalAppData', pfn, dest);
+  const items = Array.isArray(listing) ? listing : ((listing && (listing.items || listing.files || listing.Entries)) || []);
+  const leaf = path.posix.basename(entry.name);
+  const item = items.find(function (candidate) { return String((candidate && (candidate.name || candidate.Name || candidate.Id)) || '') === leaf; });
+  const rawSize = item && (item.FileSize !== undefined ? item.FileSize : (item.Size !== undefined ? item.Size : item.size));
+  return {
+    name: entry.name,
+    dest: dest,
+    expectedSize: entry.size,
+    actualSize: rawSize,
+    verified: Boolean(item) && rawSize !== undefined && Number(rawSize) === entry.size
+  };
+}
+
+async function pushZipEntry(xbox, cfg, pfn, overlayDest, entry, job) {
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-raw-slice-zip-'));
+  try {
+    const normalized = String(entry.name).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalized.startsWith('files/')) throw new Error('ZIP-Fallback erwartet files/...: ' + entry.name);
+    const filesRoot = path.join(stage, 'files');
+    const target = path.join(filesRoot, normalized.substring('files/'.length));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(entry.full, target);
+    await xbox.pushPath(cfg, filesRoot, pfn, overlayDest, false, 'LocalAppData');
+    const dest = destinationFor(entry.name, overlayDest);
+    const polls = Number(job.verifyPolls || 48);
+    let verification = await verifyEntry(xbox, cfg, pfn, dest, entry);
+    for (let poll = 1; poll < polls && !verification.verified; poll++) {
+      await sleep(5000);
+      verification = await verifyEntry(xbox, cfg, pfn, dest, entry);
+    }
+    verification.method = 'zip';
+    return verification;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 async function run(ctx, job, out) {
@@ -68,19 +112,29 @@ async function run(ctx, job, out) {
     result.verification = [];
     for (const entry of entries) {
       const dest = destinationFor(entry.name, overlayDest);
-      await xbox.pushPath(cfg, entry.full, pfn, dest, false, 'LocalAppData');
-      const listing = await xbox.listFiles(cfg, 'LocalAppData', pfn, dest);
-      const items = Array.isArray(listing) ? listing : ((listing && (listing.items || listing.files || listing.Entries)) || []);
-      const leaf = path.posix.basename(entry.name);
-      const item = items.find(function (candidate) { return String((candidate && (candidate.name || candidate.Name || candidate.Id)) || '') === leaf; });
-      const rawSize = item && (item.FileSize !== undefined ? item.FileSize : (item.Size !== undefined ? item.Size : item.size));
-      const verified = Boolean(item) && rawSize !== undefined && Number(rawSize) === entry.size;
-      result.verification.push({ name: entry.name, dest: dest, expectedSize: entry.size, actualSize: rawSize, verified: verified });
-      log((verified ? 'Verifiziert: ' : 'NICHT verifiziert: ') + entry.name);
+      let verification;
+      try {
+        await xbox.pushPath(cfg, entry.full, pfn, dest, false, 'LocalAppData');
+        verification = await verifyEntry(xbox, cfg, pfn, dest, entry);
+        verification.method = 'direct';
+      } catch (e) {
+        verification = { name: entry.name, dest: dest, expectedSize: entry.size, actualSize: null, verified: false, method: 'direct', error: String((e && e.message) || e) };
+      }
+      if (!verification.verified && job.zipFallback) {
+        const directError = verification.error;
+        try {
+          verification = await pushZipEntry(xbox, cfg, pfn, overlayDest, entry, job);
+          if (directError) verification.directError = directError;
+        } catch (e) {
+          verification = { name: entry.name, dest: dest, expectedSize: entry.size, actualSize: null, verified: false, method: 'zip', error: String((e && e.message) || e), directError: directError };
+        }
+      }
+      result.verification.push(verification);
+      log((verification.verified ? 'Verifiziert: ' : 'NICHT verifiziert: ') + entry.name + ' (' + verification.method + ')');
     }
     result.ok = result.verification.every(function (entry) { return entry.verified; });
-    if (!result.ok) result.error = 'Mindestens eine direkt gepushte Datei ist nicht verifiziert';
-    out.steps.push('Direkt-Push verifiziert: ' + result.verification.filter(function (entry) { return entry.verified; }).length + '/' + result.verification.length);
+    if (!result.ok) result.error = 'Mindestens eine gepushte Datei ist nicht verifiziert';
+    out.steps.push('Datei-Push verifiziert: ' + result.verification.filter(function (entry) { return entry.verified; }).length + '/' + result.verification.length);
   }
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -88,4 +142,4 @@ async function run(ctx, job, out) {
   return result;
 }
 
-module.exports = { run: run, selectEntries: selectEntries, destinationFor: destinationFor };
+module.exports = { run: run, selectEntries: selectEntries, destinationFor: destinationFor, verifyEntry: verifyEntry, pushZipEntry: pushZipEntry };

@@ -48,6 +48,30 @@ test('raw plan slice direct push preserves the relative destination and verifies
   assert.equal(result.verification[0].verified, true);
 });
 
+test('raw plan slice falls back to a relative ZIP when direct push fails', async function (t) {
+  const f = fixture(t);
+  const pushes = [];
+  const ctx = {
+    xboxCfg: {},
+    xboxApi: {
+      listApps: async function () { return { apps: [{ familyName: 'Xan.Tiramisu_x81jywntpvgne', fullName: 'pfn' }] }; },
+      killApp: async function () {},
+      pushPath: async function (cfg, source, pfn, dest) {
+        pushes.push({ source: source, dest: dest });
+        if (source === f.full) throw new Error('File move failed');
+      },
+      listFiles: async function () { return { items: [{ Name: '1', FileSize: 7 }] }; }
+    }
+  };
+  const result = await slice.run(ctx, { planCachePath: f.planPath, startIndex: 0, count: 1, push: true, zipFallback: true, verifyPolls: 1, outputPath: path.join(f.root, 'fallback.json') }, { steps: [] });
+  assert.equal(result.ok, true);
+  assert.equal(pushes.length, 2);
+  assert.equal(path.basename(pushes[1].source), 'files');
+  assert.equal(result.verification[0].method, 'zip');
+  assert.equal(result.verification[0].verified, true);
+  assert.equal(result.verification[0].directError, 'File move failed');
+});
+
 test('raw plan slice rejects parent traversal in destination names', function () {
   assert.throws(function () { slice.destinationFor('files/../outside', 'drive_c/_z_write'); }, /Ungueltiger Plan-Pfad/);
 });

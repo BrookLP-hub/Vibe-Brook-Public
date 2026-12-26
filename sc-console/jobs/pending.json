@@ -1,10 +1,12 @@
 {
-  "name": "raw-chunk5-direct-repair-1",
+  "name": "raw-chunk5-direct-repair-2",
   "mode": "sc-raw-plan-slice",
   "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
   "startIndex": 62374,
   "count": 6,
   "push": true,
+  "zipFallback": true,
+  "verifyPolls": 48,
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
   "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-direct-repair.json"
 }
