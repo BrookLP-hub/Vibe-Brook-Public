@@ -36,7 +36,11 @@ stabil und familietauglich bleiben soll.
   `msixUrl` und `certUrl` direkt auf dem Phone, erzwingt den MSIX-SHA-256 und
   installiert über WDP. Danach läuft der vorhandene Raw-Boot mit dem unter
   `rawBoot` angegebenem JAR. `skipRawPush=true` und `expectedJarSha256` sind
-  Pflicht; der Autoloop bleibt für diesen Start deaktiviert.
+  Pflicht; der Autoloop bleibt für diesen Start deaktiviert. Mit
+  `skipInstallIfPresent=true` prüft der Job zuerst die exakte Release in der
+  konfigurierten Paketfamilie. Nur bei eindeutigem Fund werden Download und
+  Installation übersprungen; bei fehlendem Fund oder Abfragefehler bricht er
+  vor Download und Boot ab.
 
 ## Setup (Homedroid-Dashboard)
 

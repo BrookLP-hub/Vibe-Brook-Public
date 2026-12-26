@@ -6,6 +6,14 @@ const path = require('path');
 
 function log(msg) { console.log(new Date().toISOString(), '[release-raw-boot]', msg); }
 
+function findExactRelease(apps, family, releaseTag) {
+  const expected = String(releaseTag || '').replace(/^v/, '');
+  if (!expected) return null;
+  return (apps || []).find(function (app) {
+    return app && app.familyName === family && String(app.fullName || '').includes('_' + expected + '_');
+  }) || null;
+}
+
 function downloadFile(url, dest, redirects) {
   const count = redirects || 0;
   return new Promise(function (resolve, reject) {
@@ -59,9 +67,30 @@ async function run(ctx, job, out, deps) {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-release-boot-'));
   try {
+    out.releaseTag = job.releaseTag || '';
+    if (job.skipInstallIfPresent === true) {
+      let appsResult;
+      try {
+        appsResult = await ctx.xboxApi.listApps(ctx.xboxCfg || {});
+      } catch (e) {
+        throw new Error('Release-Prüfung fehlgeschlagen: ' + String((e && e.message) || e));
+      }
+      const family = bootJob.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+      const apps = (appsResult && appsResult.apps) || [];
+      const installed = findExactRelease(apps, family, job.releaseTag);
+      if (installed) {
+        out.install = { ok: true, skipped: true, pfn: installed.fullName };
+        out.steps.push('release bereits installiert: ' + installed.fullName);
+        log('Release bereits installiert, Installation uebersprungen: ' + installed.fullName);
+        const result = await rawBoot(ctx, bootJob, out);
+        out.ok = Boolean(result && result.ok);
+        return out;
+      }
+      throw new Error('Release ist nicht eindeutig installiert: ' + out.releaseTag);
+    }
+
     const msixPath = path.join(tmp, 'Tiramisu.msix');
     const certPath = path.join(tmp, 'dev.cer');
-    out.releaseTag = job.releaseTag || '';
     out.steps.push('release download: ' + out.releaseTag);
     log('Lade ' + job.msixUrl);
     await download(job.msixUrl, msixPath);
