@@ -90,7 +90,64 @@ module.exports = function (ctx) {
         }
         return out;
       }
-      if (job.mode === 'sc-clean-boot') {
+      if (job.mode === 'sc-boot-diag') {
+        // WP2 Boot-Diagnose: nackter Launch + 120-s-Zeitlinie. Alle 5 s:
+        // Portal-9127-Poll UND WDP-Prozessliste (lebt tiramisu.exe?), um
+        // sofortigen Exit/Crash vs. Suspend vs. laeuft-ohne-Portal zu
+        // unterscheiden. Kein Push, kein ISO-Zugriff, kein Spielstart.
+        const xbox = ctx.xboxApi;
+        const cfg = ctx.xboxCfg || {};
+        const host = String(cfg.host || '').trim();
+        if (!host) throw new Error('Xbox nicht konfiguriert');
+        const sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+        const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+        let pfn = job.tiramisuFullName || '';
+        try {
+          const res = await xbox.listApps(cfg);
+          const app = ((res && res.apps) || []).find(function (a) { return /Tiramisu/i.test(String((a && (a.fullName || a.name)) || '')); });
+          if (app && app.fullName) pfn = app.fullName;
+        } catch (e) {}
+        pfn = pfn || family;
+        out.pfn = pfn;
+        const http = require('http');
+        const portalGet = function () {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1500 }, function (r) { r.resume(); res('up'); });
+            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+        await sleep(3000);
+        await xbox.launchApp(cfg, null, family, pfn);
+        log('Diagnose-Launch: ' + pfn);
+        out.timeline = [];
+        let portalUp = false;
+        for (let t = 0; t <= 120 && !portalUp; t += 5) {
+          let up = false;
+          try { await portalGet(); up = true; portalUp = true; } catch (e) {}
+          let proc = null;
+          try {
+            const res = await xbox.runningApps(cfg);
+            const hit = ((res && res.apps) || []).find(function (a) { return /tiramisu/i.test(String(a && (a.name || a.id)) || ''); });
+            proc = hit ? (hit.name + ' ' + hit.id) : 'NICHT IN PROZESSLISTE';
+          } catch (e) { proc = 'PS FEHLGESCHLAGEN: ' + String((e && e.message) || e).slice(0, 100); }
+          const line = 't+' + t + 's portal=' + (up ? 'UP' : 'down') + ' tiramisu.exe=' + proc;
+          out.timeline.push(line);
+          log('DIAG|' + line);
+          if (!up && t < 120) await sleep(5000);
+        }
+        out.portal9127Up = portalUp;
+        out.ok = portalUp;
+        if (!portalUp) out.error = 'Portal 9127 DOWN ueber 120 s; Prozess-Zeitlinie im Feld timeline';
+        try {
+          const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+          await xbox.screenshot(cfg, shot);
+          out.screenshot = shot;
+        } catch (e) { /* optional */ }
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+      } else if (job.mode === 'sc-clean-boot') {
         // WP2 Cleanup + nackter Tiramisu-Boot (Dirigent): Versuch 0 pushte
         // Auto-Start-Dateien; seitdem reisst der SC-Autolaunch-Crash die
         // ganze App mit (9127 nie oben). Hier: (1) Startdateien vom Versuch 0
