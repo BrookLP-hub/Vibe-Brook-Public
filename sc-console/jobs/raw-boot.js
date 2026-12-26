@@ -79,6 +79,20 @@ async function stopApp(xbox, cfg, pfn, out) {
   }
 }
 
+async function clearDiagnosticLogs(xbox, cfg, pfn, sub) {
+  const names = ['debug.log', 'guest-console.log', 'guest-stdout.log', 'guest-stderr.log', 'jvm-exceptions.log', 'jvm-gc.log', 'jvm-info.log', 'jvm-logging.log', 'jvm-warn.log', 'jvm-real.log', 'jvm.log'];
+  const results = [];
+  for (const name of names) {
+    try {
+      await xbox.deleteFile(cfg, 'LocalAppData', pfn, sub, name);
+      results.push({ name: name, deleted: true });
+    } catch (e) {
+      results.push({ name: name, deleted: false, error: String((e && e.message) || e) });
+    }
+  }
+  return results;
+}
+
 function updateConfig(text) {
   const lines = String(text || '').split(/\r?\n/);
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -168,6 +182,10 @@ async function run(ctx, job, out) {
 
     await stopApp(xbox, cfg, pfn, out);
     await sleep(3000);
+    if (job.freshLogs) {
+      out.freshLogs = await clearDiagnosticLogs(xbox, cfg, pfn, overlayDest);
+      out.steps.push('alte Diagnose-Logs entfernt: ' + out.freshLogs.filter(function (entry) { return entry.deleted; }).length + '/' + out.freshLogs.length);
+    }
 
     if (job.token) {
       out.oldOverlayDelete = { skipped: true, reason: 'resume' };
@@ -226,7 +244,8 @@ async function run(ctx, job, out) {
     await xbox.pushPath(cfg, argsPath, pfn, dest, false, 'LocalAppData');
     await xbox.pushPath(cfg, launchDir, pfn, dest, false, 'LocalAppData');
     await xbox.pushPath(cfg, configPath, pfn, overlayDest, false, 'LocalAppData');
-    out.steps.push('jar, startdateien und use_existing_files=true gepusht');
+    await xbox.pushPath(cfg, path.join(__dirname, '..', 'log4j2.xml'), pfn, overlayDest, false, 'LocalAppData');
+    out.steps.push('jar, startdateien, log4j2 und use_existing_files=true gepusht');
 
     await xbox.launchApp(cfg, rid, appFamily, pfn);
     out.steps.push('app gestartet');
@@ -268,13 +287,13 @@ async function run(ctx, job, out) {
     out.pullDir = pulled && pulled.dir;
     out.pulledFiles = pulled && pulled.files ? pulled.files.length : 0;
     out.steps.push('logs: ' + (pulled && pulled.message));
-    if (pulled && pulled.dir) fs.writeFileSync(path.join(pulled.dir, 'raw-boot-result.json'), JSON.stringify(out, null, 1));
     out.ok = gameStart === 'ok' && pushed.failedChunks.length === 0;
     if (!out.ok) out.error = pushed.failedChunks.length ? 'Partieller Raw-Baum; Chunks fehlend: ' + pushed.failedChunks.join(', ') + '; Spielstart: ' + gameStart : gameStart;
+    if (out.pullDir) fs.writeFileSync(path.join(out.pullDir, 'raw-boot-result.json'), JSON.stringify(out, null, 1));
     return out;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
-module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath };
+module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, clearDiagnosticLogs: clearDiagnosticLogs, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath };

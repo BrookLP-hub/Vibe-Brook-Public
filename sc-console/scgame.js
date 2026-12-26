@@ -106,7 +106,7 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // (-Xmx2G-Heapdeckel), Gast-Commit 1882/4096, keine Dateiaktivitaet
 // mehr, dann OS-Kill der eingefrorenen App. -Xmx3G gibt dem Unpack
 // Luft (3072 MB Heap < 4096 MB Gast-Budget < 5120 MB OS-Kap).
-const xlogArgs = '-Xlog:exceptions=info:file=Z:/jvm-exceptions.log::filecount=0 -Xlog:gc=info:file=Z:/jvm-gc.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
+const xlogArgs = '-Xlog:gc=info:file=Z:/jvm-gc.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
 function buildArgs(mode) {
   if (mode === 'version') {
     // Fix-55-Sonde (22.12.): Die .41-Runde bewies die Ursache: 'Error occurred

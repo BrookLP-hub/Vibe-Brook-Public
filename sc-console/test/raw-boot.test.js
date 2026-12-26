@@ -89,3 +89,21 @@ test('stopApp accepts an already stopped console app', async function () {
   assert.equal(await rawBoot.stopApp(xbox, {}, 'pfn', out), false);
   assert.deepEqual(out.steps, ['app war bereits gestoppt']);
 });
+
+test('diagnostic log4j flushes every line and truncates old debug output', function () {
+  const xml = fs.readFileSync(path.join(__dirname, '..', 'log4j2.xml'), 'utf8');
+  assert.match(xml, /fileName="debug\.log" immediateFlush="true" append="false"/);
+});
+
+test('clearDiagnosticLogs removes old output and retains individual failures', async function () {
+  const deleted = [];
+  const xbox = { deleteFile: async function (cfg, folder, pfn, sub, name) {
+    deleted.push(name);
+    if (name === 'guest-console.log') throw new Error('locked');
+  } };
+  const result = await rawBoot.clearDiagnosticLogs(xbox, {}, 'pfn', 'drive_c/_z_write');
+  assert.equal(deleted.includes('debug.log'), true);
+  assert.equal(deleted.includes('jvm-exceptions.log'), true);
+  assert.equal(result.find(function (entry) { return entry.name === 'debug.log'; }).deleted, true);
+  assert.equal(result.find(function (entry) { return entry.name === 'guest-console.log'; }).error, 'locked');
+});
