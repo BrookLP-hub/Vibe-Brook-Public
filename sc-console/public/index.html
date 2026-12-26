@@ -142,8 +142,13 @@
 
   <details class="card">
     <summary>Dateien pushen &amp; Pakete installieren</summary>
-    <label class="f">Quelle (aus dem ROM-Ordner)</label>
-    <div class="btnrow" style="margin-top:4px;"><button onclick="xboxSrc()">Quelle aktualisieren</button></div>
+    <label class="f">Quelle (aus dem ROM-Ordner) — Ordner auswählen und öffnen</label>
+    <div class="btnrow" style="margin-top:4px;">
+      <button onclick="xboxSrc()">Quelle aktualisieren</button>
+      <button onclick="xboxSrcOpen()">📂 Ordner öffnen</button>
+      <button onclick="xboxSrcUp()">⬆ hoch</button>
+    </div>
+    <p class="muted" id="xbox_src_dir">Ordner: ROM-Ordner-Root</p>
     <select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
     <label class="f">Ziel-Unterordner in LocalState</label>
     <input id="xbox_dest" class="cfg" list="xbox_dest_presets" placeholder="leer = LocalState-Root">
@@ -525,16 +530,31 @@ async function xboxLogs() {
   } catch (e) { setRes('xb_logs', 'Fehler: ' + e, 1); }
 }
 
-async function xboxSrc() {
+function xboxSrcDirLabel(p) {
+  $('xbox_src_dir').textContent = 'Ordner: ' + (p ? (p.replace(/^\/storage\/emulated\/0/, '') || '/') : 'ROM-Ordner-Root');
+}
+
+function xboxSrcParent(p) {
+  if (!p || p === '/') return '';
+  var s = p.replace(/\/+$/, '');
+  var i = s.lastIndexOf('/');
+  return i <= 0 ? '/' : s.substring(0, i);
+}
+
+async function xboxSrc(dir) {
   setRes('xb_push', 'Lade Quelle...');
   try {
     var rs = await fetch('/api/settings');
     var st = await rs.json();
     var base = st.romDir || '/storage/emulated/0/Roms';
-    var r = await fetch('/api/fs?path=' + encodeURIComponent(base));
+    var target = dir || XB.srcDir || base;
+    var r = await fetch('/api/fs?path=' + encodeURIComponent(target));
     var d = await r.json();
-    if (d.error && (!d.entries || !d.entries.length)) return setRes('xb_push', 'ROM-Ordner nicht lesbar: ' + esc(d.error), 1);
+    if (d.error && (!d.entries || !d.entries.length)) return setRes('xb_push', 'Ordner nicht lesbar: ' + esc(d.error), 1);
+    XB.srcDir = d.path || target;
+    xboxSrcDirLabel(XB.srcDir);
     var opts = '';
+    if (XB.srcDir !== base) opts += '<option value="__up__">\u2b06 \u00fcbergeordneter Ordner</option>';
     for (var i = 0; i < (d.entries || []).length; i++) {
       var e = d.entries[i];
       opts += '<option value="' + esc((d.path === '/' ? '' : d.path) + '/' + e.name) + '">' + esc(e.name) + (e.dir ? '/' : '') + '</option>';
@@ -548,6 +568,7 @@ async function xboxPush() {
   var src = $('xbox_src').value;
   var pkg = $('xbox_pkg').value;
   var dest = $('xbox_dest').value.trim();
+  if (src === '__up__') return setRes('xb_push', 'Der ⬆-Eintrag ist kein Ziel. Erst eine Datei/Ordner wählen oder hoch navigieren.', 1);
   if (!src || !pkg) return setRes('xb_push', 'Erst Apps und Quelle laden/wählen.', 1);
   setRes('xb_push', 'Pushe... (bei größeren Ordnern dauert das einen Moment)');
   try {
@@ -557,8 +578,30 @@ async function xboxPush() {
   } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
 }
 
+async function xboxSrcOpen() {
+  var v = $('xbox_src').value;
+  if (v === '__up__') return xboxSrcUp();
+  if (!v) return setRes('xb_push', 'Erst Quelle laden und Eintrag wählen.', 1);
+  setRes('xb_push', 'Öffne Ordner...');
+  try {
+    var r = await fetch('/api/fs?path=' + encodeURIComponent(v));
+    var d = await r.json();
+    if (d.error) return setRes('xb_push', 'Nicht lesbar (Datei statt Ordner?): ' + esc(d.error), 1);
+    if (!(d.entries || []).length) return setRes('xb_push', 'Ordner ist leer: ' + esc(v), 1);
+    await xboxSrc(v);
+  } catch (e) { setRes('xb_push', 'Fehler: ' + e, 1); }
+}
+
+async function xboxSrcUp() {
+  if (!XB.srcDir) return setRes('xb_push', 'Kein Ordner geladen.', 1);
+  var parent = xboxSrcParent(XB.srcDir);
+  if (!parent) return setRes('xb_push', 'Bereits am Root.', 1);
+  await xboxSrc(parent);
+}
+
 async function xboxInstall() {
   var src = $('xbox_src').value;
+  if (src === '__up__') return setRes('xb_push', 'Der ⬆-Eintrag ist keine Datei. Erst hoch navigieren und ein Appx wählen.', 1);
   if (!src) return setRes('xb_push', 'Erst Quelle laden und Appx wählen.', 1);
   setRes('xb_push', 'Installiere Appx...');
   try {
