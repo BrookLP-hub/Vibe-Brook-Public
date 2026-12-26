@@ -168,14 +168,15 @@ module.exports = function (ctx) {
 
         // Voll-Rebuild erzwingen: files/version=0 -> SCs Unpacker loescht
         // selbst den alten Baum und entpackt die ISO komplett (VERSION=5).
-        // Referenzlog-Beweis (00-55-13-963Z): gelesen wird Z:\files\version —
-        // das Overlay _z_write/files/version SCHATTET den Spielroot, die
-        // Marke muss deshalb an BEIDE Orte (welcher consulted wird, sagt 0).
+        // Referenzlog-Beweis (00-55-13-963Z): gelesen wird Z:\files\version,
+        // und das Overlay drive_c/_z_write/files/version SCHATTET den Base-
+        // Baum (Z:-Schreibzugriffe landen dort; ein Base-Push nach
+        // games/severedchains/files scheitert an WPd "File move failed",
+        // weil der Base-Pfad nicht existiert). Marke NUR ins Overlay.
         fs.writeFileSync(path.join(tmp, 'version'), '0\n');
-        await xbox.pushPath(cfg, path.join(tmp, 'version'), pfn, dest + '/files', false, 'LocalAppData');
         await xbox.pushPath(cfg, path.join(tmp, 'version'), pfn, overlayDest + '/files', false, 'LocalAppData');
-        out.steps.push('files/version=0 -> ' + dest + '/files + ' + overlayDest + '/files (Voll-Rebuild erzwungen)');
-        log('files/version=0 gepusht (Spielroot + Overlay)');
+        out.steps.push('files/version=0 -> ' + overlayDest + '/files (Voll-Rebuild erzwungen)');
+        log('files/version=0 gepusht (Overlay)');
 
         // Varianten-Jar unter dem festen Classpath-Namen pushen
         const jarLocal = path.join(tmp, jarName);
@@ -265,6 +266,26 @@ module.exports = function (ctx) {
           out.pullDir = pulled && pulled.dir;
           log('logs: ' + (pulled && pulled.message));
         } catch (e) { out.steps.push('log-pull fehlgeschlagen: ' + String((e && e.message) || e)); }
+
+        // Nachweis Voll-Unpack (Dirigent, ISO-Session-Befund): files/version
+        // am Unpack-Ende + files/SECT/DRGN22.BIN/1104/1..6 im Overlay.
+        const listNames = async function (sub) {
+          try {
+            const res = await xbox.listFiles(cfg, 'LocalAppData', pfn, sub);
+            const arr = Array.isArray(res) ? res : ((res && (res.items || res.files || res.Entries)) || []);
+            return arr.map(function (e) { return String((e && (e.name || e.Name || e.Id)) || '?') + (Number((e && (e.type !== undefined ? e.type : e.Type))) === 32 ? '' : '/'); });
+          } catch (e) { return ['LISTE FEHLGESCHLAGEN: ' + String((e && e.message) || e).slice(0, 120)]; }
+        };
+        const filesRootEntries = await listNames(overlayDest + '/files');
+        const drgn1104Entries = await listNames(overlayDest + '/files/SECT/DRGN22.BIN/1104');
+        let versionContent = null;
+        try {
+          const vf = await xbox.readFileFull(cfg, 'LocalAppData', pfn, overlayDest + '/files', 'version');
+          versionContent = String(vf).trim();
+        } catch (e) { versionContent = 'NICHT LESBAR: ' + String((e && e.message) || e).slice(0, 120); }
+        out.unpackVerify = { filesVersion: versionContent, filesRootEntries: filesRootEntries, drgn22_1104: drgn1104Entries };
+        log('unpackVerify: version=' + versionContent + ' drgn1104=' + drgn1104Entries.join(',').slice(0, 300));
+        out.steps.push('unpackVerify version=' + versionContent + ' drgn1104=' + drgn1104Entries.length + ' Eintraege');
 
         // WP2-Marker-Digest ueber ALLE gezogenen Logs (letzte N Treffer je Muster)
         const markerSets = [
