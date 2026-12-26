@@ -90,7 +90,221 @@ module.exports = function (ctx) {
         }
         return out;
       }
-      const msix = fs.readFileSync(job.msixPath);
+      if (job.mode === 'sc-ab') {
+        // WP2 SC-Stabilitaets-A/B (Freigabe 2026-12-26): voller SC-Lauf gegen
+        // die INSTALLIERTE Tiramisu-.68 (kein Install, kein Paket-Change).
+        // Pro Lauf genau eine Variable: das Varianten-Jar unter dem festen
+        // Classpath-Namen. Hash-Gate auf das Jar VOR dem Push (WDP kennt kein
+        // Binary-Read zurueck; Push-Receipt + job.log belegen den Stand),
+        // use_existing_files ERZWUNGEN false (kein Existing-Files-Shortcut),
+        // Voll-Rebuild per invalider files/version-Marke (SC loescht selbst
+        // und entpackt die ISO komplett), Launch + Spielstart ueber das
+        // Tiramisu-Portal 9127, warten, Screenshot, Kill (Log-Flush),
+        // Log-Pull, WP2-Marker-Digest. Ergebnisse: jobs/result.json,
+        // wp2-digest.txt + result.json im Pull-Verzeichnis (Agent-lesbar
+        // unter /storage/emulated/0/XboxLogs) und Dienst-Log.
+        const xbox = ctx.xboxApi;
+        const cfg = ctx.xboxCfg || {};
+        const host = String(cfg.host || '').trim();
+        if (!host) throw new Error('Xbox nicht konfiguriert');
+        const sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+        const game = job.game || 'severedchains';
+        const jarName = job.jarName || 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar';
+        const jarPath = path.resolve(__dirname, '..', job.jarRelPath);
+        const jarBuf = fs.readFileSync(jarPath);
+        const jsha = crypto.createHash('sha256').update(jarBuf).digest('hex');
+        out.jarSha256 = jsha;
+        out.variant = job.variant || '?';
+        log('jar sha256 (' + out.variant + '): ' + jsha);
+        if (jsha !== String(job.expectedJarSha256 || '').toLowerCase()) {
+          throw new Error('HASH-STIMMT-NICHT: ' + jsha + ' != ' + job.expectedJarSha256);
+        }
+        out.steps.push('hash ok (' + out.variant + ' ' + jsha + ')');
+
+        // Tiramisu-Paket aufloesen (Konsole ist die Wahrheit)
+        const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+        let pfn = job.tiramisuFullName || '';
+        try {
+          const res = await xbox.listApps(cfg);
+          const app = ((res && res.apps) || []).find(function (a) { return /Tiramisu/i.test(String((a && (a.fullName || a.name)) || '')); });
+          if (app && app.fullName) pfn = app.fullName;
+        } catch (e) { log('App-Suche fehlgeschlagen - nutze Fallback: ' + String((e && e.message) || e)); }
+        pfn = pfn || family;
+        out.pfn = pfn;
+        const dest = 'games/' + game;
+        const overlayDest = 'drive_c/_z_write';
+        log('Ziel-Paket: ' + pfn);
+
+        // App stoppen (400/invalid-state ist erwartbar, wenn bereits tot)
+        try { await xbox.killApp(cfg, pfn); out.steps.push('kill ok'); log('kill ok'); }
+        catch (e) { out.steps.push('kill ignoriert: ' + String((e && e.message) || e).slice(0, 120)); }
+        await sleep(3000);
+
+        // config.conf: use_existing_files=false erzwingen (Overlay vor Spielroot)
+        let configText = '';
+        let configSource = overlayDest;
+        try { configText = await xbox.readFileFull(cfg, 'LocalAppData', pfn, overlayDest, 'config.conf'); }
+        catch (e) {
+          configSource = dest;
+          try { configText = await xbox.readFileFull(cfg, 'LocalAppData', pfn, dest, 'config.conf'); }
+          catch (e2) { log('config.conf nicht lesbar - leere Config wird gepusht: ' + String((e2 && e2.message) || e2)); }
+        }
+        out.configSource = configSource;
+        const cfgLines = String(configText || '').split(/\r?\n/);
+        while (cfgLines.length && cfgLines[cfgLines.length - 1] === '') cfgLines.pop();
+        let foundCfg = false;
+        const cfgUpdated = cfgLines.map(function (line) {
+          if (/^(\s*)use_existing_files(?:\s*[=:]\s*|\s+)/.test(line)) { foundCfg = true; return line.replace(/^(.*?)use_existing_files(?:\s*[=:]\s*|\s+).*$/, '$1use_existing_files=false'); }
+          return line;
+        });
+        if (!foundCfg) cfgUpdated.push('use_existing_files=false');
+        const tmp = path.join(dir, 'wp2-tmp');
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.mkdirSync(tmp, { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'config.conf'), cfgUpdated.join('\n') + '\n');
+        await xbox.pushPath(cfg, path.join(tmp, 'config.conf'), pfn, overlayDest, false, 'LocalAppData');
+        out.steps.push('config use_existing_files=false -> ' + overlayDest);
+        log('config use_existing_files=false gepusht (Quelle ' + configSource + ')');
+
+        // Voll-Rebuild erzwingen: files/version=0 -> SCs Unpacker loescht
+        // selbst den alten Baum und entpackt die ISO komplett (VERSION=5).
+        // Referenzlog-Beweis (00-55-13-963Z): gelesen wird Z:\files\version —
+        // das Overlay _z_write/files/version SCHATTET den Spielroot, die
+        // Marke muss deshalb an BEIDE Orte (welcher consulted wird, sagt 0).
+        fs.writeFileSync(path.join(tmp, 'version'), '0\n');
+        await xbox.pushPath(cfg, path.join(tmp, 'version'), pfn, dest + '/files', false, 'LocalAppData');
+        await xbox.pushPath(cfg, path.join(tmp, 'version'), pfn, overlayDest + '/files', false, 'LocalAppData');
+        out.steps.push('files/version=0 -> ' + dest + '/files + ' + overlayDest + '/files (Voll-Rebuild erzwungen)');
+        log('files/version=0 gepusht (Spielroot + Overlay)');
+
+        // Varianten-Jar unter dem festen Classpath-Namen pushen
+        const jarLocal = path.join(tmp, jarName);
+        fs.copyFileSync(jarPath, jarLocal);
+        await xbox.pushPath(cfg, jarLocal, pfn, dest, false, 'LocalAppData');
+        out.steps.push('jar gepusht -> ' + dest + '/' + jarName);
+        log('jar (' + out.variant + ') gepusht nach ' + dest + '/' + jarName);
+
+        // Startdateien (wie autoloop .249/.254: exe, full-Args mit -Xlog, launch)
+        const scgame = require(path.join(__dirname, '..', 'scgame.js'));
+        fs.writeFileSync(path.join(tmp, 'tiramisu_exe.txt'), scgame.exe);
+        fs.writeFileSync(path.join(tmp, 'tiramisu_args.txt'), scgame.buildArgs('full'));
+        const launchDir = path.join(tmp, scgame.launchDir);
+        fs.mkdirSync(launchDir, { recursive: true });
+        fs.writeFileSync(path.join(launchDir, scgame.launchName), scgame.launchContent);
+        const modsDir = path.join(tmp, 'sc-mods', 'mods');
+        fs.rmSync(modsDir, { recursive: true, force: true });
+        fs.mkdirSync(modsDir, { recursive: true });
+        fs.writeFileSync(path.join(modsDir, 'placeholder.txt'), '');
+        await xbox.pushPath(cfg, modsDir, pfn, dest, false, 'LocalAppData');
+        await xbox.pushPath(cfg, path.join(tmp, 'tiramisu_exe.txt'), pfn, dest, false, 'LocalAppData');
+        await xbox.pushPath(cfg, path.join(tmp, 'tiramisu_args.txt'), pfn, dest, false, 'LocalAppData');
+        await xbox.pushPath(cfg, launchDir, pfn, dest, false, 'LocalAppData');
+        out.steps.push('startdateien gepusht');
+        log('startdateien gepusht');
+
+        // App starten, Portal 9127 pollen, Spielstart POSTen
+        const http = require('http');
+        const portalGet = function () {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1200 }, function (r) { r.resume(); res('up'); });
+            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        const portalPost = function (p) {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: p, method: 'POST', timeout: 15000 }, function (r) { r.resume(); r.statusCode < 400 ? res('ok') : rej(new Error('HTTP ' + r.statusCode)); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        let gameStart = '';
+        for (let attempt = 1; attempt <= 4 && gameStart !== 'ok'; attempt++) {
+          try {
+            if (attempt > 1) { await xbox.launchApp(cfg, null, family, pfn); log('Spielstart Versuch ' + attempt + ': App re-gestartet'); }
+            let up = false;
+            for (let poll = 0; poll < 25 && !up; poll++) {
+              if (poll > 0) await sleep(1000);
+              try { await portalGet(); up = true; } catch (e) { /* noch nicht wach */ }
+            }
+            if (!up) throw new Error('Portal 9127 antwortet nicht');
+            await portalPost('/launch/' + encodeURIComponent(game));
+            gameStart = 'ok';
+          } catch (e) {
+            gameStart = 'fehlgeschlagen: ' + String((e && e.message) || e);
+            log('Spielstart Versuch ' + attempt + '/4: ' + gameStart);
+          }
+        }
+        out.gameStart = gameStart;
+        out.steps.push('spielstart: ' + gameStart);
+        log('spielstart: ' + gameStart);
+
+        const waitMs = Number(job.waitMs || 600000);
+        log('warte ' + waitMs + ' ms ...');
+        await sleep(waitMs);
+
+        // Screenshot (vor Kill - Zustand am Ende der Wartezeit)
+        try {
+          const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+          await xbox.screenshot(cfg, shot);
+          out.screenshot = shot;
+          out.steps.push('screenshot ok');
+          log('Screenshot: ' + shot);
+        } catch (e) { out.steps.push('screenshot fehlgeschlagen: ' + String((e && e.message) || e)); }
+
+        // Kill vor Pull (laufende App haelt Logs offen - Flush erzaehlen)
+        try { await xbox.killApp(cfg, pfn); out.steps.push('kill-nach-wait ok'); log('kill-nach-wait ok'); }
+        catch (e) { out.steps.push('kill-nach-wait ignoriert: ' + String((e && e.message) || e).slice(0, 120)); }
+        await sleep(5000);
+
+        let pulled = null;
+        try {
+          pulled = await xbox.pullLogs(cfg, pfn, job.saveRoot || '/storage/emulated/0/XboxLogs');
+          out.steps.push('logs: ' + (pulled && pulled.message));
+          out.pullDir = pulled && pulled.dir;
+          log('logs: ' + (pulled && pulled.message));
+        } catch (e) { out.steps.push('log-pull fehlgeschlagen: ' + String((e && e.message) || e)); }
+
+        // WP2-Marker-Digest ueber ALLE gezogenen Logs (letzte N Treffer je Muster)
+        const markerSets = [
+          ['scuwpp-serial', /scuwpp_serial_unpack/, 20],
+          ['unpack-rebuild', /Deleting old unpacked files|Files deleted in|version/, 8],
+          ['unpack-progress', /unpack|Unpack|DRGN|SECT|ISO/i, 40],
+          ['stringtable', /StringTable|intern/i, 20],
+          ['heap-corrupt', /c0000374|c0000|heap corruption|corrupt/i, 20],
+          ['renderer', /RENDERER|RenderEngine|render/i, 20],
+          ['fatal', /fatal|EXCEPTION_ACCESS_VIOLATION|hs_err|exit code|ExitProcess|terminate/i, 30],
+          ['java-exc', /Exception in thread|Error occurred during initialization|UnsatisfiedLink|ClassNot|OutOfMemory/i, 20],
+          ['existing-files', /use_existing_files|Using existing files/, 4],
+          ['mods-audio', /findMods|bootMods|mods|audio|Audio/i, 12]
+        ];
+        if (pulled && pulled.dir) {
+          try {
+            const pfiles = ((pulled.files || []).filter(function (f) { return f.ok; })).map(function (f) { return f.local; });
+            let digest = '# WP2 A/B marker digest - ' + (job.name || '?') + ' (' + new Date().toISOString() + ')\n';
+            digest += '# variant=' + out.variant + ' jar=' + jsha + ' pfn=' + pfn + ' gameStart=' + gameStart + '\n';
+            for (const f of pfiles) {
+              let text = '';
+              try { text = fs.readFileSync(f, 'utf8'); } catch (e) { continue; }
+              const base = path.basename(f);
+              for (const ms of markerSets) {
+                const hits = String(text).split(/\r?\n/).filter(function (l) { return ms[1].test(l); });
+                const last = hits.slice(-ms[2]);
+                if (last.length) digest += '\n## ' + base + ' :: ' + ms[0] + '\n' + last.join('\n') + '\n';
+              }
+            }
+            const digestPath = path.join(pulled.dir, 'wp2-digest.txt');
+            fs.writeFileSync(digestPath, digest);
+            out.wp2Digest = digestPath;
+            log('WP2-Digest: ' + digestPath);
+            String(digest).split(/\r?\n/).forEach(function (l) { if (l) log('WP2|' + l.slice(0, 300)); });
+            fs.writeFileSync(path.join(pulled.dir, 'result.json'), JSON.stringify(out, null, 1));
+          } catch (e) { log('Digest fehlgeschlagen: ' + String((e && e.message) || e)); }
+        }
+        out.ok = gameStart === 'ok';
+      } else {
+        const msix = fs.readFileSync(job.msixPath);
       const sha = crypto.createHash('sha256').update(msix).digest('hex');
       out.msixSha256 = sha;
       log('msix sha256: ' + sha);
@@ -182,6 +396,7 @@ module.exports = function (ctx) {
       }
 
       out.ok = true;
+      }
     } catch (e) {
       out.ok = false;
       out.error = String((e && e.message) || e);
