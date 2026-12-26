@@ -1,0 +1,10 @@
+--- a/src/main/java/legend/game/unpacker/scripts/ScriptPatcher.java
++++ b/src/main/java/legend/game/unpacker/scripts/ScriptPatcher.java
+@@ -190,6 +190,6 @@
+     // Cache changes
+     if(changed) {
+       FileUtils.deleteDirectory(this.cacheDir.toFile());
+-      FileUtils.copyDirectory(this.patchesDir.toFile(), this.cacheDir.toFile());
++      FileUtils.copyDirectory(this.patchesDir.toFile(), this.cacheDir.toFile(), false);
+     }
+   }

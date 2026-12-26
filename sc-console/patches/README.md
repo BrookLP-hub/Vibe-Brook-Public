@@ -8,8 +8,16 @@
 
 Der Patch ergaenzt die Config-Option `use_existing_files` mit Standardwert `false`.
 Bei `true` kehrt `Unpacker.unpack()` vor dem Anlegen des ISO-Verzeichnisses, der
-Versionspruefung und jedem ISO-Zugriff zurück. `ScriptPatcher.apply()` bleibt
-unveraendert. Ohne die Option laeuft der bisherige ISO-Unpacker weiter.
+Versionspruefung und jedem ISO-Zugriff zurück. Ohne die Option laeuft der bisherige ISO-Unpacker weiter.
+
+## Patch-Cache ohne Zeitstempel
+
+`severed-chains-no-preserve-times.patch` basiert auf demselben Upstream-Commit
+und wird nach dem Existing-Files-Patch angewendet. Er aendert genau einen
+Aufruf in `ScriptPatcher.apply()`: `FileUtils.copyDirectory(..., false)`.
+Dadurch bleiben beim Kopieren des Patch-Caches die Zeitstempel unveraendert und
+der auf Tiramisu beobachtete `SetFileTime`-Pfad mit `The handle is invalid`
+wird nicht durchlaufen.
 
 ### Anwenden und bauen
 
@@ -20,13 +28,15 @@ git clone https://github.com/Legend-of-Dragoon-Modding/Severed-Chains.git
 cd Severed-Chains
 git checkout ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb
 git apply /pfad/zu/sc-console/patches/severed-chains-use-existing-files.patch
-GITHUB_SHA=ab5dfe5-existing-files ./gradlew build -Pos=windows -Parch=x86_64
+git apply /pfad/zu/sc-console/patches/severed-chains-no-preserve-times.patch
+GITHUB_SHA=ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb ./gradlew build -Pos=windows -Parch=x86_64
 ```
 
 Das Spiel-JAR liegt danach unter
-`build/libs/lod-game-ab5dfe5-existing-files.jar`. Fuer den enthaltenen Testbuild
-wurden zusaetzlich `BUILD=1816`, `HASH=ab5dfe5-existing-files` und
-`CHANNEL=release` gesetzt; `TIMESTAMP=null` kennzeichnet den Custom-Build.
+`build/libs/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar`. Fuer den
+enthaltenen Testbuild wurden zusaetzlich `BUILD=1816`,
+`HASH=ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb` und `CHANNEL=release` gesetzt;
+`TIMESTAMP=null` kennzeichnet den Custom-Build.
 
 ### Auf dem Homedroid bereitstellen
 
@@ -36,7 +46,7 @@ Dateinamen wie der bisherige Classpath-Eintrag. Beim Start von sc-console kopier
 er dort direkt als Push-Quelle sichtbar.
 
 SHA-256 des enthaltenen JAR:
-`f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a`.
+`f1fa3b11d913b40e73126e260a76b088c05d2fb6ab0eb875b483a8be56cb479e`.
 
 ### Automatische Xbox-Testrunde
 
