@@ -9,8 +9,10 @@ function log(msg) { console.log(new Date().toISOString(), '[release-raw-boot]', 
 function findExactRelease(apps, family, releaseTag) {
   const expected = String(releaseTag || '').replace(/^v/, '');
   if (!expected) return null;
-  return (apps || []).find(function (app) {
-    return app && app.familyName === family && String(app.fullName || '').includes('_' + expected + '_');
+  const matching = (apps || []).filter(function (app) { return app && app.familyName === family; });
+  const candidates = matching.length ? matching : (apps || []);
+  return candidates.find(function (app) {
+    return app && String(app.fullName || '').includes('_' + expected + '_');
   }) || null;
 }
 
@@ -86,7 +88,12 @@ async function run(ctx, job, out, deps) {
         out.ok = Boolean(result && result.ok);
         return out;
       }
-      throw new Error('Release ist nicht eindeutig installiert: ' + out.releaseTag);
+      const visible = apps.filter(function (app) {
+        return app && /Tiramisu/i.test(String(app.fullName || app.familyName || ''));
+      }).map(function (app) {
+        return String(app.fullName || '?') + ' [' + String(app.familyName || '?') + ']';
+      });
+      throw new Error('Release ist nicht eindeutig installiert: ' + out.releaseTag + (visible.length ? '; sichtbar: ' + visible.join(', ').slice(0, 600) : '; kein Tiramisu-Paket sichtbar'));
     }
 
     const msixPath = path.join(tmp, 'Tiramisu.msix');

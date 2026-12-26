@@ -38,5 +38,6 @@ erhaltenen Mod-Scan, nicht das Verhalten auf der Xbox.
 
 Der kontrollierte Konsolenjob verwendet weiter Tiramisu `0.2.54.71`,
 `skipRawPush=true` und den vorhandenen Raw-Baum. `skipInstallIfPresent=true`
-überspringt Download und Installation nur bei exakt nachgewiesener `.71` in der
-richtigen Paketfamilie; andernfalls bricht der Job vor Download und Boot ab.
+überspringt Download und Installation nur bei exakt nachgewiesener `.71` mit
+demselben Paketfamily-Fallback wie der Raw-Boot; andernfalls bricht der Job vor
+Download und Boot ab und nennt sichtbare Tiramisu-Kandidaten.
