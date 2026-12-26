@@ -1,5 +1,5 @@
 {
-  "name": "wp2-ab-run1-normal",
+  "name": "wp2-ab-run1-normal-v2",
   "mode": "sc-ab",
   "variant": "normal",
   "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
@@ -7,6 +7,7 @@
   "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
   "game": "severedchains",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
-  "waitMs": 600000,
+  "waitMinMs": 90000,
+  "waitCapMs": 900000,
   "saveRoot": "/storage/emulated/0/XboxLogs"
 }

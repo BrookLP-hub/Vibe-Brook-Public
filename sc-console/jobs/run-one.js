@@ -435,26 +435,37 @@ module.exports = function (ctx) {
         for (let pre = 0; pre < 10 && !alreadyUp; pre++) {
           try { await portalGet(); alreadyUp = true; } catch (e) { if (pre < 9) await sleep(1000); }
         }
+        let gateUp = false;
         if (alreadyUp) {
+          gateUp = true;
           out.steps.push('gate vorlauf: portal 9127 bereits UP (App laeuft, kein Kill)');
           log('Foreground-Gate: Portal bereits UP — App laeuft, kein Kill/Re-Launch');
         } else {
-        try { await xbox.killApp(cfg, pfn); out.steps.push('kill ok (gate)'); }
-        catch (e) { out.steps.push('kill ignoriert (gate): ' + String((e && e.message) || e).slice(0, 100)); }
-        await sleep(3000);
-        await xbox.launchApp(cfg, null, family, pfn);
-        out.steps.push('app gestartet (gate)');
-        log('Foreground-Gate: App gestartet, poll 9127 (120 s)');
-        let gateUp = false;
-        for (let poll = 0; poll < 120 && !gateUp; poll++) {
-          if (poll > 0) await sleep(1000);
-          try { await portalGet(); gateUp = true; } catch (e) { /* weiter */ }
+        // Foreground-Automatik (User-Vorgabe): automatischer close->open->
+        // Portal-Poll-Zyklus, bis zu 3 Iterationen (2. Iteration mit dem
+        // close+open+close-Muster). Kein User-Eingriff, kein Abbruch vor
+        // dem 3. Zyklus. Erst danach gilt es als Plattformbefund.
+        for (let cycle = 1; cycle <= 3 && !gateUp; cycle++) {
+          try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+          await sleep(2000);
+          await xbox.launchApp(cfg, null, family, pfn);
+          if (cycle === 2) {
+            try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+            await sleep(2000);
+            await xbox.launchApp(cfg, null, family, pfn);
+          }
+          out.steps.push('gate-zyklus ' + cycle + ': close->open' + (cycle === 2 ? '->close->open' : '') + '->poll(90s)');
+          log('Foreground-Zyklus ' + cycle + ': App gestartet, poll 9127 (90 s)');
+          for (let poll = 0; poll < 90 && !gateUp; poll++) {
+            if (poll > 0) await sleep(1000);
+            try { await portalGet(); gateUp = true; } catch (e) { /* weiter */ }
+          }
         }
         }
-        out.gatePortalUp = gateUp || alreadyUp;
-        if (!gateUp && !alreadyUp) {
+        out.gatePortalUp = gateUp;
+        if (!gateUp) {
           out.ok = false;
-          out.error = 'FOREGROUND-GATE: Portal 9127 nach WDP-Launch nicht erreichbar (120 s) — Lauf abgebrochen, zaehlt nicht, keine Dateien gepusht';
+          out.error = 'FOREGROUND-ZYKLUS: Portal 9127 nach 3 close->open-Zyklen nicht erreichbar — Lauf abgebrochen, zaehlt nicht, keine Dateien gepusht (Plattformbefund)';
           log('GATE-ABBRUCH: ' + out.error);
           try {
             const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
@@ -475,10 +486,9 @@ module.exports = function (ctx) {
         const overlayDest = 'drive_c/_z_write';
         log('Ziel-Paket: ' + pfn);
 
-        // App stoppen (400/invalid-state ist erwartbar, wenn bereits tot)
-        try { await xbox.killApp(cfg, pfn); out.steps.push('kill ok'); log('kill ok'); }
-        catch (e) { out.steps.push('kill ignoriert: ' + String((e && e.message) || e).slice(0, 120)); }
-        await sleep(3000);
+        // KEIN Kill hier: Das Gate hat die App bewusst am Laufen (entweder
+        // Vorlauf oder nach Zyklus) — der Spielstart-POST geht an die
+        // LAUFENDE App. Kill erfolgt erst nach der Wartezeit (Log-Flush).
 
         // config.conf: use_existing_files=false erzwingen (Overlay vor Spielroot)
         let configText = '';
@@ -560,9 +570,40 @@ module.exports = function (ctx) {
         out.steps.push('spielstart: ' + gameStart);
         log('spielstart: ' + gameStart);
 
-        const waitMs = Number(job.waitMs || 600000);
-        log('warte ' + waitMs + ' ms ...');
-        await sleep(waitMs);
+        // Warte-Logik (User-Vorgabe: 90 s Default). BENANNTE AUSNAHME mit
+        // Messgrund: Der Voll-Unpack dauert nachweislich >150 s (.62-Runde
+        // mitten in DRGN24 bei 150 s; 4 Discs) — files/version=5 wird erst
+        // AM UNPACK-ENDE geschrieben, der Voll-Unpack-Nachweis (version=5 +
+        // DRGN22.BIN/1104/1..6) ist bei fixem 90-s-Wait UNMOEGLICH. Deshalb:
+        // 90 s Floor, danach abschluss-basiert — alle 10 s Overlay-files/
+        // version pollen (==5 => Unpack fertig, 45 s Gnadenfrist fuer
+        // Renderer/Title), FRUEH-AUS bei Portal-Tod >=45 s (App/Gast-Crash,
+        // kein sinnloses Warten), Hartdeckel waitCapMs (Default 15 min).
+        const waitCapMs = Number(job.waitCapMs || 900000);
+        const waitMinMs = Number(job.waitMinMs || 90000);
+        let waitedMs = 0;
+        let portalDownSince = null;
+        out.waitEvents = [];
+        log('warte: Floor 90 s, dann abschluss-basiert (version=5 / Portal-Tod >=45s / Deckel ' + waitCapMs + ' ms)');
+        while (waitedMs < waitCapMs) {
+          await sleep(10000);
+          waitedMs += 10000;
+          let up = false;
+          try { await portalGet(); up = true; } catch (e) { /* unten */ }
+          if (!up) {
+            if (portalDownSince === null) { portalDownSince = waitedMs; out.waitEvents.push('t+' + waitedMs + 'ms portal down'); }
+            if (waitedMs - portalDownSince >= 45000 && waitedMs >= waitMinMs) { out.gameEnd = 'portal down >=45s (App/Gast-Ende)'; break; }
+          } else portalDownSince = null;
+          if (waitedMs >= waitMinMs) {
+            try {
+              const v = await xbox.readFileFull(cfg, 'LocalAppData', pfn, 'drive_c/_z_write/files', 'version');
+              if (String(v).trim() === '5') { out.gameEnd = 'unpack complete (version=5) at t+' + waitedMs + 'ms'; out.waitEvents.push(out.gameEnd); await sleep(45000); waitedMs += 45000; break; }
+            } catch (e) { /* version noch nicht lesbar/geschrieben */ }
+          }
+        }
+        out.waitedMs = waitedMs;
+        out.steps.push('wartezeit ' + waitedMs + ' ms (' + (out.gameEnd || 'Deckel erreicht') + ')');
+        log('wartezeit vorbei: ' + waitedMs + ' ms — ' + (out.gameEnd || 'Deckel erreicht'));
 
         // Screenshot (vor Kill - Zustand am Ende der Wartezeit)
         try {
