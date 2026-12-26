@@ -397,6 +397,27 @@ module.exports = function (ctx) {
         }
         out.steps.push('hash ok (' + out.variant + ' ' + jsha + ')');
 
+        // FOREGROUND-GATE (Dirigent, geaenderte Laufprozedur): App per WDP
+        // stoppen, starten, Portal-Poll 9127 bis 120 s. Antwortet das Portal:
+        // Lauf normal weiter. Antwortet es NICHT: sauber abbrechen OHNE
+        // jeglichen Push (nichts kontaminieren) — der Versuch zaehlt nicht.
+        const http = require('http');
+        const portalGet = function () {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1500 }, function (r) { r.resume(); res('up'); });
+            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        const portalPost = function (p) {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: p, method: 'POST', timeout: 15000 }, function (r) { r.resume(); r.statusCode < 400 ? res('ok') : rej(new Error('HTTP ' + r.statusCode)); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+
         // Tiramisu-Paket aufloesen (Konsole ist die Wahrheit)
         const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
         let pfn = job.tiramisuFullName || '';
@@ -407,6 +428,37 @@ module.exports = function (ctx) {
         } catch (e) { log('App-Suche fehlgeschlagen - nutze Fallback: ' + String((e && e.message) || e)); }
         pfn = pfn || family;
         out.pfn = pfn;
+        try { await xbox.killApp(cfg, pfn); out.steps.push('kill ok (gate)'); }
+        catch (e) { out.steps.push('kill ignoriert (gate): ' + String((e && e.message) || e).slice(0, 100)); }
+        await sleep(3000);
+        await xbox.launchApp(cfg, null, family, pfn);
+        out.steps.push('app gestartet (gate)');
+        log('Foreground-Gate: App gestartet, poll 9127 (120 s)');
+        let gateUp = false;
+        for (let poll = 0; poll < 120 && !gateUp; poll++) {
+          if (poll > 0) await sleep(1000);
+          try { await portalGet(); gateUp = true; } catch (e) { /* weiter */ }
+        }
+        out.gatePortalUp = gateUp;
+        if (!gateUp) {
+          out.ok = false;
+          out.error = 'FOREGROUND-GATE: Portal 9127 nach WDP-Launch nicht erreichbar (120 s) — Lauf abgebrochen, zaehlt nicht, keine Dateien gepusht';
+          log('GATE-ABBRUCH: ' + out.error);
+          try {
+            const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+            await xbox.screenshot(cfg, shot);
+            out.screenshot = shot;
+          } catch (e) { /* optional */ }
+          out.finished = new Date().toISOString();
+          try {
+            fs.renameSync(pending, path.join(dir, 'done-' + Date.now() + '.json'));
+            fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(out, null, 1));
+          } catch (e) { log('Ergebnis schreiben fehlgeschlagen: ' + e.message); }
+          return out;
+        }
+        out.steps.push('gate ok: portal 9127 UP');
+        log('Foreground-Gate bestanden: Portal 9127 UP');
+
         const dest = 'games/' + game;
         const overlayDest = 'drive_c/_z_write';
         log('Ziel-Paket: ' + pfn);
@@ -479,38 +531,17 @@ module.exports = function (ctx) {
         out.steps.push('startdateien gepusht');
         log('startdateien gepusht');
 
-        // App starten, Portal 9127 pollen, Spielstart POSTen
-        const http = require('http');
-        const portalGet = function () {
-          return new Promise(function (res, rej) {
-            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1200 }, function (r) { r.resume(); res('up'); });
-            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
-            rq.on('error', function (e) { rej(e); });
-            rq.end();
-          });
-        };
-        const portalPost = function (p) {
-          return new Promise(function (res, rej) {
-            const rq = http.request({ host: host, port: 9127, path: p, method: 'POST', timeout: 15000 }, function (r) { r.resume(); r.statusCode < 400 ? res('ok') : rej(new Error('HTTP ' + r.statusCode)); });
-            rq.on('error', function (e) { rej(e); });
-            rq.end();
-          });
-        };
+        // Spielstart-POST (Gate bestanden: Portal ist oben). Zwei POST-
+        // Versuche ohne Re-Launch (kein Doppel-Launch erzwingen).
         let gameStart = '';
-        for (let attempt = 1; attempt <= 4 && gameStart !== 'ok'; attempt++) {
+        for (let attempt = 1; attempt <= 2 && gameStart !== 'ok'; attempt++) {
           try {
-            if (attempt > 1) { await xbox.launchApp(cfg, null, family, pfn); log('Spielstart Versuch ' + attempt + ': App re-gestartet'); }
-            let up = false;
-            for (let poll = 0; poll < 25 && !up; poll++) {
-              if (poll > 0) await sleep(1000);
-              try { await portalGet(); up = true; } catch (e) { /* noch nicht wach */ }
-            }
-            if (!up) throw new Error('Portal 9127 antwortet nicht');
             await portalPost('/launch/' + encodeURIComponent(game));
             gameStart = 'ok';
           } catch (e) {
             gameStart = 'fehlgeschlagen: ' + String((e && e.message) || e);
-            log('Spielstart Versuch ' + attempt + '/4: ' + gameStart);
+            log('Spielstart-POST Versuch ' + attempt + '/2: ' + gameStart);
+            if (attempt < 2) await sleep(3000);
           }
         }
         out.gameStart = gameStart;
