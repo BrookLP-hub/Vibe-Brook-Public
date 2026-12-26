@@ -1,0 +1,73 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const rawBoot = require('../jobs/raw-boot.js');
+const xbox = require('../xbox.js');
+
+function write(root, relative, content) {
+  const file = path.join(root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content || relative);
+}
+
+function makeCompleteTree(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-raw-plan-'));
+  t.after(function () { fs.rmSync(root, { recursive: true, force: true }); });
+  for (const disc of [1, 2, 3, 4]) fs.mkdirSync(rawBoot.discPath(root, disc), { recursive: true });
+  write(rawBoot.discPath(root, 1), 'SCUS_944.91', 'disc1');
+  write(rawBoot.discPath(root, 2), 'SCUS_945.84', 'disc2');
+  write(rawBoot.discPath(root, 3), 'SCUS_945.85', 'disc3');
+  write(rawBoot.discPath(root, 4), 'SCUS_945.86', 'disc4');
+  write(rawBoot.discPath(root, 4), 'SECT/DRGN0.BIN/1/1', 'common0');
+  write(rawBoot.discPath(root, 4), 'SECT/DRGN1.BIN/1/1', 'common1');
+  write(rawBoot.discPath(root, 1), 'SECT/DRGN21.BIN/402/3', 'd21');
+  write(rawBoot.discPath(root, 3), 'SECT/DRGN23.BIN/1/1', 'd23');
+  write(rawBoot.discPath(root, 4), 'SECT/DRGN24.BIN/1/1', 'd24');
+  for (let i = 1; i <= 6; i++) write(rawBoot.discPath(root, 2), 'SECT/DRGN22.BIN/1104/' + i, 'script' + i);
+  for (const disc of [1, 2, 3, 4]) {
+    write(rawBoot.discPath(root, disc), 'SECT/shared.txt', 'disc' + disc);
+    write(rawBoot.discPath(root, disc), 'report.json', '{}');
+    write(rawBoot.discPath(root, disc), '.lod-part', 'partial');
+  }
+  write(rawBoot.discPath(root, 1), 'SECT/priority-1-2.txt', 'disc1');
+  write(rawBoot.discPath(root, 2), 'SECT/priority-1-2.txt', 'disc2');
+  write(rawBoot.discPath(root, 4), 'disc4-resume.log', 'resume');
+  return root;
+}
+
+test('raw plan uses SC disc priority and filters extractor metadata', async function (t) {
+  const root = makeCompleteTree(t);
+  const plan = await rawBoot.planRawFiles(root, xbox.collectFiles);
+  assert.doesNotThrow(function () { rawBoot.validateRawPlan(plan); });
+  const shared = plan.find(function (entry) { return entry.relative === 'SECT/shared.txt'; });
+  const priority = plan.find(function (entry) { return entry.relative === 'SECT/priority-1-2.txt'; });
+  assert.equal(fs.readFileSync(shared.full, 'utf8'), 'disc4');
+  assert.equal(fs.readFileSync(priority.full, 'utf8'), 'disc1');
+  assert.equal(plan.some(function (entry) { return /(^|\/)(report\.json|\.lod-part|disc4-resume\.log)$/.test(entry.relative); }), false);
+  assert.equal(plan.find(function (entry) { return entry.relative === 'SECT/DRGN22.BIN/1104/6'; }).name, 'files/SECT/DRGN22.BIN/1104/6');
+});
+
+test('raw preflight rejects an incomplete tree before console access', async function (t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-raw-empty-'));
+  t.after(function () { fs.rmSync(root, { recursive: true, force: true }); });
+  for (const disc of [1, 2, 3, 4]) fs.mkdirSync(rawBoot.discPath(root, disc), { recursive: true });
+  let consoleAccess = false;
+  const ctx = {
+    xboxCfg: {},
+    xboxApi: {
+      collectFiles: xbox.collectFiles,
+      listApps: async function () { consoleAccess = true; throw new Error('unexpected'); }
+    }
+  };
+  await assert.rejects(rawBoot.run(ctx, { sourceRoot: root }, { steps: [] }), /Raw-Preflight unvollständig/);
+  assert.equal(consoleAccess, false);
+});
+
+test('existing-files config is enabled without dropping other settings', function () {
+  assert.equal(rawBoot.updateConfig('window_width=1280\nuse_existing_files=false\nlow_memory_unpacker=true\n'), 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
+  assert.equal(rawBoot.updateConfig('window_width=1280\n'), 'window_width=1280\nuse_existing_files=true\n');
+});

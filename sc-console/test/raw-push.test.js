@@ -1,0 +1,55 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const https = require('node:https');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const xbox = require('../xbox.js');
+
+test('pushEntries chunks large file sets and confirms every extraction', async function (t) {
+  const originalRequest = https.request;
+  const posts = [];
+  const deletes = [];
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    req.write = function () { return true; };
+    req.setTimeout = function () {};
+    req.end = function () {
+      const method = String(opts.method || 'GET').toUpperCase();
+      if (method === 'POST') posts.push(opts.path);
+      if (method === 'DELETE') deletes.push(opts.path);
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      let body = '';
+      if (method === 'GET' && String(opts.path).includes('/api/filesystem/apps/files')) {
+        body = JSON.stringify({ Items: [1, 2, 3].map(function (i) { return { Name: 'raw-boot-test-' + i + '.txt', Type: 32 }; }) });
+      }
+      queueMicrotask(function () {
+        callback(res);
+        if (body) res.emit('data', body);
+        res.emit('end');
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-raw-push-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const entries = [];
+  for (let i = 0; i < 5; i++) {
+    const full = path.join(dir, 'file' + i + '.bin');
+    fs.writeFileSync(full, Buffer.alloc(32, i));
+    entries.push({ full: full, name: 'files/file' + i + '.bin' });
+  }
+  const result = await xbox.pushEntries({ host: '127.0.0.1:11443' }, entries, 'pfn', 'drive_c/_z_write', { token: 'test', markerDir: 'files', maxCount: 2, maxBytes: 1000000 });
+  assert.equal(result.ok, true);
+  assert.equal(result.chunks, 3);
+  assert.equal(result.files, 5);
+  assert.equal(posts.length, 3);
+  assert.equal(deletes.length, 3);
+  assert.equal(posts.every(function (p) { return p.includes('extract=true'); }), true);
+});

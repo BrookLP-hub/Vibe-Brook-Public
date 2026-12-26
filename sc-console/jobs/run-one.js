@@ -39,7 +39,9 @@ module.exports = function (ctx) {
     const out = { job: job, steps: [], started: new Date().toISOString() };
     log('Einmal-Job gefunden: ' + (job.name || '(unbenannt)'));
     try {
-      if (job.mode === 'log') {
+      if (job.mode === 'sc-raw-boot') {
+        Object.assign(out, await require('./raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out));
+      } else if (job.mode === 'log') {
         // Log-only: killt haengende Prozesse und liest deren Log. Kein
         // Install, kein Launch — die Probe laeuft/haengt bereits aus dem
         // freigegebenen Lauf.
@@ -89,8 +91,7 @@ module.exports = function (ctx) {
           log('Ergebnis schreiben fehlgeschlagen: ' + e.message);
         }
         return out;
-      }
-      if (job.mode === 'sc-read-state') {
+      } else if (job.mode === 'sc-read-state') {
         // WP2 Dirigenten-Freigabe (strikter read-only): settings.ini aus dem
         // Tiramisu-LocalState-ROOT lesen + Root-Listing. KEIN Kill, KEIN
         // Launch, KEIN Push, KEIN Loeschen.

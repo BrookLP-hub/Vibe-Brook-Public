@@ -713,4 +713,66 @@ async function pullLogs(cfg, pfn, saveRoot) {
   return { ok: okCount > 0, dir: outDir, files: files, message: (okCount ? okCount + ' Log-Datei(en) gesichert in ' : 'KEINE Log-Dateien gesichert (alle Leseversuche fehlgeschlagen), Ordner ') + outDir };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
+async function pushEntries(cfg, entries, pfn, dest, options) {
+  const opts = options || {};
+  const maxCount = Number(opts.maxCount || 40000);
+  const maxBytes = Number(opts.maxBytes || 1073741824);
+  const token = sanitizeName(opts.token || String(Date.now()));
+  const markerDir = String(opts.markerDir || '').replace(/^\/+|\/+$/g, '');
+  const markerFile = path.join(__dirname, '.push-marker-' + process.pid + '-' + token + '.txt');
+  fs.writeFileSync(markerFile, 'ok\n');
+  const markers = [];
+  let chunk = [];
+  let chunkBytes = 0;
+  let chunkIndex = 0;
+  let totalBytes = 0;
+  const flush = async function () {
+    if (!chunk.length) return;
+    chunkIndex += 1;
+    const markerName = (markerDir ? markerDir + '/' : '') + 'raw-boot-' + token + '-' + chunkIndex + '.txt';
+    const zipEntries = chunk.concat([{ full: markerFile, name: markerName }]);
+    const temp = path.join(__dirname, '.push-' + Date.now() + '-' + chunkIndex + '.zip');
+    const zipName = 'raw-boot-' + token + '-' + chunkIndex + '.zip';
+    try {
+      await buildZip(temp, zipEntries);
+      await uploadFile(cfg, 'LocalAppData', pfn, dest, zipName, temp, true);
+      const markerLeaf = markerName.split('/').pop();
+      const markerSub = String(dest || '') + (markerDir ? '/' + markerDir : '');
+      let found = false;
+      for (let poll = 0; poll < 120 && !found; poll++) {
+        if (poll > 0) await new Promise(function (resolve) { setTimeout(resolve, 5000); });
+        try {
+          const listing = await listFiles(cfg, 'LocalAppData', pfn, markerSub);
+          const items = Array.isArray(listing) ? listing : ((listing && (listing.items || listing.files || listing.Entries)) || []);
+          found = items.some(function (e) { return String((e && (e.name || e.Name || e.Id)) || '') === markerLeaf; });
+        } catch (e) {}
+      }
+      if (!found) throw new Error('ZIP-Extraktion nicht bestaetigt: ' + markerName);
+      markers.push({ sub: markerSub, name: markerLeaf });
+      log('Push-Chunk ' + chunkIndex + ' bestaetigt: ' + chunk.length + ' Dateien');
+    } finally {
+      try { fs.unlinkSync(temp); } catch (e) {}
+    }
+    chunk = [];
+    chunkBytes = 0;
+  };
+  try {
+    for (const entry of entries) {
+      const size = (await fs.promises.stat(entry.full)).size;
+      if (chunk.length && (chunk.length >= maxCount || chunkBytes + size > maxBytes)) await flush();
+      chunk.push(entry);
+      chunkBytes += size;
+      totalBytes += size;
+    }
+    await flush();
+    for (const marker of markers) {
+      try { await deleteFile(cfg, 'LocalAppData', pfn, marker.sub, marker.name); }
+      catch (e) { log('Marker-Loeschung fehlgeschlagen: ' + marker.name); }
+    }
+    return { ok: true, chunks: chunkIndex, files: entries.length, bytes: totalBytes };
+  } finally {
+    try { fs.unlinkSync(markerFile); } catch (e) {}
+  }
+}
+
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, pushEntries: pushEntries, collectFiles: collectFiles, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
