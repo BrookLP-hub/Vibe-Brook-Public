@@ -381,15 +381,19 @@ const server = http.createServer(async function (req, res) {
 
 // ---------------- Autoloop (SC-Runde vollautomatisch) ----------------
 let autoloopApi = null;
-try {
-  autoloopApi = require('./autoloop')({
-    persistDir: path.dirname(CONFIG_PATH),
-    xboxApi: xboxApi,
-    xboxCfg: XBOX_CFG,
-    botCfg: BOT_CFG
-  });
-} catch (err) {
-  log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
+if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
+  log('Einmal-Job vorhanden: Autoloop fuer diesen Start deaktiviert');
+} else {
+  try {
+    autoloopApi = require('./autoloop')({
+      persistDir: path.dirname(CONFIG_PATH),
+      xboxApi: xboxApi,
+      xboxCfg: XBOX_CFG,
+      botCfg: BOT_CFG
+    });
+  } catch (err) {
+    log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
+  }
 }
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----

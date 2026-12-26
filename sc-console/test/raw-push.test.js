@@ -96,7 +96,60 @@ test('pushEntries resumes confirmed chunks and records unconfirmed ones', async 
   assert.equal(result.confirmedChunks, 1);
   assert.deepEqual(result.failedChunks, [2, 3]);
   assert.equal(posts.length, 2);
-  assert.equal(deletes.length, 1);
+  assert.equal(deletes.length, 0);
+});
+
+test('pushEntries assumes confirmed chunks and splits only the requested chunk', async function (t) {
+  const originalRequest = https.request;
+  const posts = [];
+  const deletes = [];
+  https.request = function (opts, callback) {
+    const req = new EventEmitter();
+    req.write = function () { return true; };
+    req.setTimeout = function () {};
+    req.end = function () {
+      const method = String(opts.method || 'GET').toUpperCase();
+      if (method === 'POST') posts.push(opts.path);
+      if (method === 'DELETE') deletes.push(opts.path);
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      let body = '';
+      if (method === 'GET' && String(opts.path).includes('/api/filesystem/apps/files')) {
+        const items = [];
+        if (posts.length >= 1) items.push({ Name: 'raw-boot-test-2-1.txt', Type: 32 });
+        if (posts.length >= 2) items.push({ Name: 'raw-boot-test-2-2.txt', Type: 32 });
+        body = JSON.stringify({ Items: items });
+      }
+      queueMicrotask(function () {
+        callback(res);
+        if (body) res.emit('data', body);
+        res.emit('end');
+      });
+    };
+    return req;
+  };
+  t.after(function () { https.request = originalRequest; });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-raw-split-'));
+  t.after(function () { fs.rmSync(dir, { recursive: true, force: true }); });
+  const entries = [];
+  for (let i = 0; i < 5; i++) {
+    const full = path.join(dir, 'file' + i + '.bin');
+    fs.writeFileSync(full, Buffer.alloc(16, i));
+    entries.push({ full: full, name: 'files/file' + i + '.bin' });
+  }
+  const result = await xbox.pushEntries({ host: '127.0.0.1:11443' }, entries, 'pfn', 'drive_c/_z_write', {
+    token: 'test', markerDir: 'files', maxCount: 2, maxBytes: 1000000, markerPolls: 1,
+    resume: true, assumeConfirmedChunks: [1, 3], splitChunks: [2], subchunkMaxCount: 1
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.chunks, 3);
+  assert.equal(result.confirmedChunks, 3);
+  assert.deepEqual(result.assumedChunks, [1, 3]);
+  assert.deepEqual(result.failedChunks, []);
+  assert.deepEqual(result.failedParts, []);
+  assert.equal(posts.length, 2);
+  assert.equal(deletes.length, 2);
 });
 
 test('crc32File matches the standard CRC-32', async function (t) {

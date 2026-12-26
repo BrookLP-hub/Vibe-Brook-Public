@@ -1,4 +1,20 @@
 {
-  "name": "disc4-readonly-diff-1",
-  "mode": "sc-disc4-diff"
+  "name": "raw-files-boot-chunk5-repair-1",
+  "mode": "sc-raw-boot",
+  "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
+  "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
+  "token": "raw1798270074602",
+  "markerPolls": 24,
+  "maxChunkFiles": 20000,
+  "maxChunkBytes": 268435456,
+  "assumeConfirmedChunks": [1, 2, 3, 4, 6, 7, 8],
+  "splitChunks": [5],
+  "subchunkMaxCount": 2000,
+  "subchunkMaxBytes": 33554432,
+  "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
+  "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
+  "game": "severedchains",
+  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
+  "waitMs": 90000,
+  "saveRoot": "/storage/emulated/0/XboxLogs"
 }

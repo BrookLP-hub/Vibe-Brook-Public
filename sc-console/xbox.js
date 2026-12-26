@@ -742,9 +742,17 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
   const markerDir = String(opts.markerDir || '').replace(/^\/+|\/+$/g, '');
   const markerSub = String(dest || '') + (markerDir ? '/' + markerDir : '');
   const markerFile = path.join(__dirname, '.push-marker-' + process.pid + '-' + token + '.txt');
+  const assumedChunks = new Set((opts.assumeConfirmedChunks || []).map(Number));
+  const splitChunks = new Set((opts.splitChunks || []).map(Number));
+  const subchunkMaxCount = Number(opts.subchunkMaxCount || 2000);
+  const subchunkMaxBytes = Number(opts.subchunkMaxBytes || 33554432);
   fs.writeFileSync(markerFile, 'ok\n');
   const markers = [];
   const failedChunks = [];
+  const failedParts = [];
+  const assumed = [];
+  let confirmedChunks = 0;
+  let uploadSerial = 0;
   let chunk = [];
   let chunkBytes = 0;
   let chunkIndex = 0;
@@ -756,26 +764,33 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
       return items.some(function (e) { return String((e && (e.name || e.Name || e.Id)) || '') === markerLeaf; });
     } catch (e) { return false; }
   };
-  const flush = async function () {
-    if (!chunk.length) return;
-    chunkIndex += 1;
-    const markerName = (markerDir ? markerDir + '/' : '') + 'raw-boot-' + token + '-' + chunkIndex + '.txt';
-    const markerLeaf = markerName.split('/').pop();
-    if (opts.resume && await hasMarker(markerLeaf)) {
-      markers.push({ sub: markerSub, name: markerLeaf });
-      log('Push-Chunk ' + chunkIndex + ' bereits bestaetigt: ' + chunk.length + ' Dateien');
-      chunk = [];
-      chunkBytes = 0;
-      return;
+  const split = async function (entriesToSplit) {
+    const parts = [];
+    let part = [];
+    let partBytes = 0;
+    for (const entry of entriesToSplit) {
+      const size = (await fs.promises.stat(entry.full)).size;
+      if (part.length && (part.length >= subchunkMaxCount || partBytes + size > subchunkMaxBytes)) {
+        parts.push(part);
+        part = [];
+        partBytes = 0;
+      }
+      part.push(entry);
+      partBytes += size;
     }
-    const zipEntries = chunk.concat([{ full: markerFile, name: markerName }]);
-    const temp = path.join(__dirname, '.push-' + Date.now() + '-' + chunkIndex + '.zip');
-    const zipName = 'raw-boot-' + token + '-' + chunkIndex + '.zip';
+    if (part.length) parts.push(part);
+    return parts;
+  };
+  const upload = async function (part, markerLeaf, label) {
+    const markerName = (markerDir ? markerDir + '/' : '') + markerLeaf;
+    const zipEntries = part.concat([{ full: markerFile, name: markerName }]);
+    const temp = path.join(__dirname, '.push-' + Date.now() + '-' + (++uploadSerial) + '.zip');
+    const zipName = markerLeaf.replace(/\.txt$/, '.zip');
     try {
       let zipped = 0;
       await buildZip(temp, zipEntries, function () {
         zipped += 1;
-        if (zipped % 5000 === 0) log('ZIP-Chunk ' + chunkIndex + ': ' + zipped + '/' + zipEntries.length + ' Dateien');
+        if (zipped % 5000 === 0) log('ZIP-Chunk ' + label + ': ' + zipped + '/' + zipEntries.length + ' Dateien');
       });
       await uploadFile(cfg, 'LocalAppData', pfn, dest, zipName, temp, true);
       let found = false;
@@ -784,19 +799,50 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
         found = await hasMarker(markerLeaf);
       }
       if (!found) {
-        failedChunks.push(chunkIndex);
-        log('Push-Chunk ' + chunkIndex + ' nicht bestaetigt und uebersprungen: ' + chunk.length + ' Dateien');
-        chunk = [];
-        chunkBytes = 0;
-        return;
+        log('Push-Chunk ' + label + ' nicht bestaetigt und uebersprungen: ' + part.length + ' Dateien');
+        return false;
       }
       markers.push({ sub: markerSub, name: markerLeaf });
-      log('Push-Chunk ' + chunkIndex + ' bestaetigt: ' + chunk.length + ' Dateien');
+      log('Push-Chunk ' + label + ' bestaetigt: ' + part.length + ' Dateien');
+      return true;
     } finally {
       try { fs.unlinkSync(temp); } catch (e) {}
     }
+  };
+  const confirm = async function (part, markerLeaf, label) {
+    if (opts.resume && await hasMarker(markerLeaf)) {
+      markers.push({ sub: markerSub, name: markerLeaf });
+      log('Push-Chunk ' + label + ' bereits bestaetigt: ' + part.length + ' Dateien');
+      return true;
+    }
+    return await upload(part, markerLeaf, label);
+  };
+  const flush = async function () {
+    if (!chunk.length) return;
+    chunkIndex += 1;
+    const current = chunk;
     chunk = [];
     chunkBytes = 0;
+    if (opts.resume && assumedChunks.has(chunkIndex)) {
+      assumed.push(chunkIndex);
+      confirmedChunks += 1;
+      log('Push-Chunk ' + chunkIndex + ' aus frueherem Ergebnis uebernommen: ' + current.length + ' Dateien');
+      return;
+    }
+    const parts = splitChunks.has(chunkIndex) ? await split(current) : [current];
+    let allConfirmed = true;
+    for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+      const suffix = splitChunks.has(chunkIndex) ? '-' + (partIndex + 1) : '';
+      const markerLeaf = 'raw-boot-' + token + '-' + chunkIndex + suffix + '.txt';
+      const label = String(chunkIndex) + suffix;
+      const ok = await confirm(parts[partIndex], markerLeaf, label);
+      if (!ok) {
+        allConfirmed = false;
+        if (splitChunks.has(chunkIndex)) failedParts.push({ chunk: chunkIndex, part: partIndex + 1 });
+      }
+    }
+    if (allConfirmed) confirmedChunks += 1;
+    else failedChunks.push(chunkIndex);
   };
   try {
     for (const entry of entries) {
@@ -807,11 +853,15 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
       totalBytes += size;
     }
     await flush();
-    for (const marker of markers) {
-      try { await deleteFile(cfg, 'LocalAppData', pfn, marker.sub, marker.name); }
-      catch (e) { log('Marker-Loeschung fehlgeschlagen: ' + marker.name); }
+    if (failedChunks.length === 0) {
+      for (const marker of markers) {
+        try { await deleteFile(cfg, 'LocalAppData', pfn, marker.sub, marker.name); }
+        catch (e) { log('Marker-Loeschung fehlgeschlagen: ' + marker.name); }
+      }
+    } else {
+      log('Marker fuer Resume behalten: ' + markers.length);
     }
-    return { ok: failedChunks.length === 0, chunks: chunkIndex, confirmedChunks: markers.length, failedChunks: failedChunks, files: entries.length, bytes: totalBytes };
+    return { ok: failedChunks.length === 0, chunks: chunkIndex, confirmedChunks: confirmedChunks, assumedChunks: assumed, failedChunks: failedChunks, failedParts: failedParts, files: entries.length, bytes: totalBytes };
   } finally {
     try { fs.unlinkSync(markerFile); } catch (e) {}
   }

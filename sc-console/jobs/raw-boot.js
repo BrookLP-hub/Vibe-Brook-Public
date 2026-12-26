@@ -180,7 +180,18 @@ async function run(ctx, job, out) {
     }
 
     const token = job.token || ('raw' + Date.now());
-    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, { token: token, markerDir: 'files', maxCount: Number(job.maxChunkFiles || 20000), maxBytes: Number(job.maxChunkBytes || 268435456), markerPolls: Number(job.markerPolls || 24), resume: Boolean(job.token) });
+    const pushed = await xbox.pushEntries(cfg, plan, pfn, overlayDest, {
+      token: token,
+      markerDir: 'files',
+      maxCount: Number(job.maxChunkFiles || 20000),
+      maxBytes: Number(job.maxChunkBytes || 268435456),
+      markerPolls: Number(job.markerPolls || 24),
+      resume: Boolean(job.token),
+      assumeConfirmedChunks: job.assumeConfirmedChunks || [],
+      splitChunks: job.splitChunks || [],
+      subchunkMaxCount: Number(job.subchunkMaxCount || 2000),
+      subchunkMaxBytes: Number(job.subchunkMaxBytes || 33554432)
+    });
     out.rawPush = pushed;
     out.steps.push('raw files gepusht: ' + pushed.confirmedChunks + '/' + pushed.chunks + ' Chunks bestaetigt, fehlend: ' + pushed.failedChunks.join(', '));
     log('Raw-Push abgeschlossen: ' + JSON.stringify(pushed));
