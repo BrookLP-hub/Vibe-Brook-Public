@@ -69,3 +69,25 @@ vorhandene Dump zeigt `next=9`, `state=allocated`, `alloc_tid=6320`,
 `free_seq=0` und den lesenden Crash-Thread 1824. Damit verändert die serielle
 Variante Fortschritt und Fehlerstelle, aber nicht die zugrunde liegende
 Hash-Tabellen-/Heap-Korruption; ein gemeinsamer Schreiber ist weiter unbelegt.
+
+Ein vierter Lauf mit der seriellen JAR, `-XX:-ClassUnloading` und
+`-XX:ActiveProcessorCount=1` (`2026-12-26T13-16-36-939Z`) erreichte erstmals
+OpenGL: Vier Kontexte und ein reales 960x720-Fenster wurden erzeugt. Danach
+blieb `caps.OpenGL33=false`; SC zerstörte den Kontext und die JVM brach in
+`GL11C.nglGetString` bei `GlApi.init:133` ab. Es gab keine nonzero Presents.
+Das GC-Log beginnt mit `Using Serial`; die JVM-Ergonomics änderten damit neben
+der CPU-Zahl auch den GC. Das Ergebnis ist weder ein isolierter CPU-Test noch
+ein Fix.
+
+Ein fünfter Lauf installierte Tiramisu `0.2.54.72` mit unveränderter serieller
+JAR und denselben JVM-Argumenten (`2026-12-26T14-06-28-538Z`). MSIX-SHA-256:
+`49062762c889481ae0ca18bc2e1f9b3d1ca20b2903435567c075d03fe4dcaf68`.
+Der Raw-Push wurde übersprungen. Nach `Loaded mod: lod_core` und während
+`EventManager: Scanning for event consumers...`, jedoch vor
+`Initializing OpenGL`, trat erneut `0xc0000374` auf: TID `4340`, 16-Byte-
+In-Flight-Allokation, `seq=162468`, Detector `jvm.dll+0x7a2542`, `overflow=0`.
+Es entstanden keine OpenGL-Marker, nonzero Presents oder neue
+`hs_err_pid*.log` außerhalb des älteren Bestands. Der `.72`-GL-Patch wurde auf
+der Hardware daher nicht erreicht und ist weder bestätigt noch widerlegt.
+Die unterschiedlichen `.71`- und `.72`-Verläufe mit identischen JVM-Argumenten
+beweisen auch nicht, dass der Patch den Abort verursacht hat.
