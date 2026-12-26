@@ -1,8 +1,13 @@
 {
-  "name": "scuwpp-probe-0.1.0.3-wgl-run1-logpull",
-  "mode": "log",
-  "killPackageFullName": "SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2",
-  "packageFullName": "SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2",
+  "name": "scuwpp-probe-0.1.0.4-wgl-run1",
+  "msixPath": "/storage/emulated/0/Download/SCUWPP-Probe-0.1.0.4.msix",
+  "expectedSha256": "e4b971db867f21de4a126d41b25dce94896ef6367b707fc21ac3ee400ee371f5",
+  "certPath": "/storage/emulated/0/Download/dev.cer",
+  "killPackageFullName": "SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2",
+  "packageFullName": "SCUWPP.Probe_0.1.0.4_x64__jgt2thyfy5ex2",
+  "packageFamilyName": "SCUWPP.Probe_jgt2thyfy5ex2",
   "logSubPath": "LocalState/SCUWPP/probe",
-  "logFileName": "scuwpp_probe.log"
+  "logFileName": "scuwpp_probe.log",
+  "waitMs": 150000,
+  "killAfterWait": true
 }
