@@ -1,14 +1,14 @@
 {
-  "name": "sc-069-paint-control-1",
+  "name": "sc-069-paint-control-2",
   "mode": "sc-release-raw-boot",
   "releaseTag": "v0.2.54.69",
   "msixUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.69/Tiramisu.msix",
   "certUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.69/dev.cer",
-  "expectedSha256": "9af822dd3c6efa11e3664485429370d59e9c17c3e2617797c093421af150a950",
+  "expectedSha256": "f05b007803a2a11049bccb917eb0f264eea8d42acd170adfb3eb77df62cb02ca",
   "rawBoot": {
     "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
     "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-    "token": "raw0691798283185237",
+    "token": "raw069retry1798283459124",
     "skipRawPush": true,
     "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
     "freshLogs": true,
