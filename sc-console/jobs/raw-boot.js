@@ -93,6 +93,20 @@ async function clearDiagnosticLogs(xbox, cfg, pfn, sub) {
   return results;
 }
 
+function selectAppForJob(apps, job) {
+  const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+  const selectLatest = require('../autoloop.js').selectTiramisuApp;
+  const matching = (apps || []).filter(function (app) { return app && app.familyName === family; });
+  const app = selectLatest(matching) || selectLatest(apps);
+  if (!app) throw new Error('Tiramisu-Paket nicht gefunden');
+  const expected = job.mode === 'sc-release-raw-boot' ? String(job.releaseTag || '').replace(/^v/, '') : '';
+  if (job.mode === 'sc-release-raw-boot' && !expected) throw new Error('releaseTag fuer die Paketversionspruefung fehlt');
+  if (expected && !String(app.fullName || '').includes('_' + expected + '_')) {
+    throw new Error('Tiramisu-Paketversion nach Installation: erwartet ' + expected + ', ausgewaehlt ' + app.fullName);
+  }
+  return app;
+}
+
 function updateConfig(text) {
   const lines = String(text || '').split(/\r?\n/);
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -155,8 +169,7 @@ async function run(ctx, job, out) {
   const appsResult = await xbox.listApps(cfg);
   const apps = (appsResult && appsResult.apps) || [];
   const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
-  const app = apps.find(function (a) { return a && a.familyName === family; }) || apps.find(function (a) { return a && /Tiramisu/i.test(String(a.fullName || a.familyName || '')); });
-  if (!app) throw new Error('Tiramisu-Paket nicht gefunden');
+  const app = selectAppForJob(apps, job);
   const pfn = app.fullName;
   const appFamily = app.familyName || family;
   const rid = app.rid || (appFamily + '!App');
@@ -296,4 +309,4 @@ async function run(ctx, job, out) {
   }
 }
 
-module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, clearDiagnosticLogs: clearDiagnosticLogs, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath };
+module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, clearDiagnosticLogs: clearDiagnosticLogs, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath, selectAppForJob: selectAppForJob };

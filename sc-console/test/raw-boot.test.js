@@ -72,6 +72,17 @@ test('existing-files config is enabled without dropping other settings', functio
   assert.equal(rawBoot.updateConfig('window_width=1280\n'), 'window_width=1280\nuse_existing_files=true\n');
 });
 
+test('raw boot selects the newest package and enforces the release version', function () {
+  const familyName = 'Xan.Tiramisu_x81jywntpvgne';
+  const oldApp = { fullName: 'Xan.Tiramisu_0.2.54.69_x64__x81jywntpvgne', familyName: familyName };
+  const newApp = { fullName: 'Xan.Tiramisu_0.2.54.70_x64__x81jywntpvgne', familyName: familyName };
+  const job = { mode: 'sc-release-raw-boot', releaseTag: 'v0.2.54.70', tiramisuFamily: familyName };
+  assert.equal(rawBoot.selectAppForJob([oldApp, newApp], job), newApp);
+  assert.equal(rawBoot.selectAppForJob([newApp, oldApp], job), newApp);
+  assert.throws(function () { rawBoot.selectAppForJob([oldApp], job); }, /erwartet 0\.2\.54\.70.*0\.2\.54\.69/);
+  assert.throws(function () { rawBoot.selectAppForJob([newApp], { mode: job.mode }); }, /releaseTag/);
+});
+
 test('raw preflight cache avoids a second full tree walk', async function (t) {
   const root = makeCompleteTree(t);
   const planCachePath = path.join(root, 'cache', 'plan.json');
