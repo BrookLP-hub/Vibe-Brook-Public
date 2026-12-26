@@ -38,10 +38,12 @@ enthaltenen Testbuild wurden zusaetzlich `BUILD=1816`,
 `HASH=ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb` und `CHANNEL=release` gesetzt;
 `TIMESTAMP=null` kennzeichnet den Custom-Build.
 
-Der enthaltene Drop-in ist nicht der Komplett-Build: Um die weiteren Custom-Klassen
+Der experimentelle Drop-in ist nicht der Komplett-Build: Um die weiteren Custom-Klassen
 der bisherigen Drop-in-JAR zu erhalten, wurde aus diesem Build ausschliesslich
 `legend/game/unpacker/scripts/ScriptPatcher.class` ersetzt. Alle anderen 1681
-JAR-Eintraege bleiben byte-identisch zur vorherigen Drop-in-JAR.
+JAR-Eintraege bleiben byte-identisch zur vorherigen Drop-in-JAR. Diese Hybrid-JAR hat
+SHA-256 `4fc80a4b6d3b378800ac11639cc3e81e21c4695056e9f11cc65708edf376bcb6` und ist
+derzeit nicht die aktive Kontroll-JAR.
 
 ### Auf dem Homedroid bereitstellen
 
@@ -50,8 +52,8 @@ Dateinamen wie der bisherige Classpath-Eintrag. Beim Start von sc-console kopier
 `game-artifact.js` ihn in den konfigurierten ROM-Ordner. Nach einem Redeploy ist
 er dort direkt als Push-Quelle sichtbar.
 
-SHA-256 des enthaltenen JAR:
-`4fc80a4b6d3b378800ac11639cc3e81e21c4695056e9f11cc65708edf376bcb6`.
+SHA-256 des aktuell enthaltenen Kontroll-JAR:
+`f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a`.
 
 ### Automatische Xbox-Testrunde
 
