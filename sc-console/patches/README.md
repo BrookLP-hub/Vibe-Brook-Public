@@ -38,6 +38,11 @@ enthaltenen Testbuild wurden zusaetzlich `BUILD=1816`,
 `HASH=ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb` und `CHANNEL=release` gesetzt;
 `TIMESTAMP=null` kennzeichnet den Custom-Build.
 
+Der enthaltene Drop-in ist nicht der Komplett-Build: Um die weiteren Custom-Klassen
+der bisherigen Drop-in-JAR zu erhalten, wurde aus diesem Build ausschliesslich
+`legend/game/unpacker/scripts/ScriptPatcher.class` ersetzt. Alle anderen 1681
+JAR-Eintraege bleiben byte-identisch zur vorherigen Drop-in-JAR.
+
 ### Auf dem Homedroid bereitstellen
 
 Der fertige Drop-in-JAR liegt unter `sc-console/artifacts/` und hat denselben
@@ -46,7 +51,7 @@ Dateinamen wie der bisherige Classpath-Eintrag. Beim Start von sc-console kopier
 er dort direkt als Push-Quelle sichtbar.
 
 SHA-256 des enthaltenen JAR:
-`f1fa3b11d913b40e73126e260a76b088c05d2fb6ab0eb875b483a8be56cb479e`.
+`4fc80a4b6d3b378800ac11639cc3e81e21c4695056e9f11cc65708edf376bcb6`.
 
 ### Automatische Xbox-Testrunde
 

@@ -1,5 +1,5 @@
 {
-  "name": "raw-files-boot-no-times-1",
+  "name": "raw-files-boot-no-times-hybrid-1",
   "mode": "sc-raw-boot",
   "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
   "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
@@ -7,7 +7,7 @@
   "skipRawPush": true,
   "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
   "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
-  "expectedJarSha256": "f1fa3b11d913b40e73126e260a76b088c05d2fb6ab0eb875b483a8be56cb479e",
+  "expectedJarSha256": "4fc80a4b6d3b378800ac11639cc3e81e21c4695056e9f11cc65708edf376bcb6",
   "game": "severedchains",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
   "waitMs": 90000,
