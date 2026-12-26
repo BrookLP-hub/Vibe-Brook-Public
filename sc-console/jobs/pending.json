@@ -1,6 +1,7 @@
 {
-  "name": "wp2-cleanup-clean-boot",
-  "mode": "sc-clean-boot",
-  "game": "severedchains",
-  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne"
+  "name": "wp2-read-autopilot",
+  "mode": "log",
+  "packageFullName": "Xan.Tiramisu_0.2.54.68_x64__x81jywntpvgne",
+  "logSubPath": "games/severedchains/.tiramisu",
+  "logFileName": "autopilot.json"
 }
