@@ -1,5 +1,6 @@
 {
-  "name": "wp2-probe-console-post-reboot",
+  "name": "wp2-probe-console-post-reboot-2",
   "mode": "probe-console",
-  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne"
+  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
+  "saveRoot": "/storage/emulated/0/XboxLogs"
 }

@@ -148,14 +148,23 @@ module.exports = function (ctx) {
         out.steps.push(portalUp ? 'portal 9127 UP (Versuch ' + attempts + ')' : 'portal 9127 DOWN nach ' + attempts + ' Versuchen');
         log(portalUp ? 'Portal 9127 antwortet (Versuch ' + attempts + ')' : 'Portal 9127 antwortet NICHT (' + attempts + ' Versuche)');
         if (!portalUp) {
+          const persistDir = job.saveRoot || '/storage/emulated/0/XboxLogs';
+          const probeDir = path.join(persistDir, 'wp2-probe-' + Date.now());
+          try { fs.mkdirSync(probeDir, { recursive: true }); } catch (e) { log('Probe-Persist-Dir nicht anlegbar: ' + e.message); }
+          let k = 0;
           for (const lf of [['drive_c/_z_write', 'guest-console.log'], ['drive_c/_z_write', 'tiramisu_startup_crash.log'], ['drive_c/_z_write/jdk25/bin', 'tiramisu_startup_crash.log']]) {
             try {
               const r = await xbox.readFile(cfg, 'LocalAppData', pfn, lf[0], lf[1]);
               out['startuplog_' + lf[1]] = r.content;
+              const safe = lf[1].replace(/[^a-z0-9_.-]/gi, '_') + '.' + (k++) + '.txt';
+              if (probeDir) { try { fs.writeFileSync(path.join(probeDir, safe), String(r.content)); } catch (e2) { log('Probe-Log nicht sicherbar: ' + e2.message); } }
               log('== ' + lf[1] + ' (' + lf[0] + ') ==');
-              String(r.content).split(/\r?\n/).forEach(function (l) { if (l) log('LOG|' + l); });
+              String(r.content).split(/\r?\n/).forEach(function (l, i) { if (l && i < 80) log('LOG|' + l); });
             } catch (e) { log('Startup-Log nicht da (' + lf[0] + '/' + lf[1] + '): ' + String((e && e.message) || e).slice(0, 120)); }
           }
+          try { fs.writeFileSync(path.join(probeDir, 'result.json'), JSON.stringify(out, null, 1)); } catch (e) { log('Probe-result nicht sicherbar: ' + e.message); }
+          out.probeDir = probeDir;
+          out.error = 'Portal 9127 antwortet nach Reboot NICHT (' + attempts + ' Versuche)';
         }
         try {
           const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
