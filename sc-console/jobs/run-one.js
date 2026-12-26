@@ -90,7 +90,35 @@ module.exports = function (ctx) {
         }
         return out;
       }
-      if (job.mode === 'sc-boot-diag') {
+      if (job.mode === 'sc-read-state') {
+        // WP2 Dirigenten-Freigabe (strikter read-only): settings.ini aus dem
+        // Tiramisu-LocalState-ROOT lesen + Root-Listing. KEIN Kill, KEIN
+        // Launch, KEIN Push, KEIN Loeschen.
+        const xbox = ctx.xboxApi;
+        const cfg = ctx.xboxCfg || {};
+        const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+        let pfn = job.tiramisuFullName || '';
+        try {
+          const res = await xbox.listApps(cfg);
+          const app = ((res && res.apps) || []).find(function (a) { return /Tiramisu/i.test(String((a && (a.fullName || a.name)) || '')); });
+          if (app && app.fullName) pfn = app.fullName;
+        } catch (e) {}
+        pfn = pfn || family;
+        out.pfn = pfn;
+        try {
+          const ini = await xbox.readFileFull(cfg, 'LocalAppData', pfn, '', 'settings.ini');
+          out.settingsIni = String(ini);
+          log('== settings.ini ==');
+          String(ini).split(/\r?\n/).forEach(function (l) { if (l) log('LOG|' + l); });
+        } catch (e) { out.settingsIni = 'NICHT LESBAR: ' + String((e && e.message) || e); log('settings.ini nicht lesbar: ' + String((e && e.message) || e).slice(0, 200)); }
+        try {
+          const lst = await xbox.listFiles(cfg, 'LocalAppData', pfn, '');
+          const arr = Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
+          out.rootEntries = arr.map(function (e) { return String((e && (e.name || e.Name || e.Id)) || '?') + (Number((e && (e.type !== undefined ? e.type : e.Type))) === 32 ? '' : '/'); });
+          log('Root-Listing: ' + out.rootEntries.join(', '));
+        } catch (e) { out.rootEntries = ['LISTE FEHLGESCHLAGEN: ' + String((e && e.message) || e).slice(0, 160)]; }
+        out.ok = true;
+      } else if (job.mode === 'sc-boot-diag') {
         // WP2 Boot-Diagnose: nackter Launch + 120-s-Zeitlinie. Alle 5 s:
         // Portal-9127-Poll UND WDP-Prozessliste (lebt tiramisu.exe?), um
         // sofortigen Exit/Crash vs. Suspend vs. laeuft-ohne-Portal zu

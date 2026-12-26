@@ -1,5 +1,5 @@
 {
-  "name": "wp2-boot-diag-1",
-  "mode": "sc-boot-diag",
+  "name": "wp2-read-settings-ini",
+  "mode": "sc-read-state",
   "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne"
 }
