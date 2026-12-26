@@ -107,7 +107,7 @@ const classpath = 'lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar;libs/mo
 // mehr, dann OS-Kill der eingefrorenen App. -Xmx3G gibt dem Unpack
 // Luft (3072 MB Heap < 4096 MB Gast-Budget < 5120 MB OS-Kap).
 const xlogArgs = '-Xlog:gc=info:file=Z:/jvm-gc.log::filecount=0 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=Z:/';
-function buildArgs(mode) {
+function buildArgs(mode, extraJvmArgs) {
   if (mode === 'version') {
     // Fix-55-Sonde (22.12.): Die .41-Runde bewies die Ursache: 'Error occurred
     // during initialization of VM / java/lang/NoClassDefFoundError:
@@ -123,7 +123,8 @@ function buildArgs(mode) {
     // Object-Tod. Achtung: Log wird pro Boot APPENDIERT (Multi-Boot wächst).
     return '-Xlog:all=debug:file=Z:/jvm-info.log --describe-module java.base';
   }
-  return '-XX:-TieredCompilation -Xmx3G -ea -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows';
+  const extra = String(extraJvmArgs || '').trim();
+  return '-XX:-TieredCompilation -Xmx3G -ea -Djoml.fastmath -Djoml.sinLookup -Djoml.useMathFma --add-opens java.base/java.util=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED --enable-native-access=ALL-UNNAMED ' + (extra ? extra + ' ' : '') + xlogArgs + ' -cp ' + classpath + ' legend.game.MainWindows';
 }
 const exe = 'jdk25\\bin\\java.exe';
 const launchDir = '.tiramisu';
