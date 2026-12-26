@@ -2,6 +2,7 @@
   "name": "raw-files-boot-1",
   "mode": "sc-raw-boot",
   "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
+  "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
   "jarRelPath": "artifacts/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
   "expectedJarSha256": "f6bd71b91efd5a7f2679ca10640b2f63bc11671a474c53a80ee99626a4c89e4a",
   "game": "severedchains",

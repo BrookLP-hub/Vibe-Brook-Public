@@ -48,6 +48,37 @@ function validateRawPlan(entries) {
   if (missing.length) throw new Error('Raw-Preflight unvollständig: ' + missing.join(', '));
 }
 
+async function loadOrPlan(job, collectFiles) {
+  const cachePath = job.planCachePath || '';
+  if (cachePath && fs.existsSync(cachePath)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      validateRawPlan(cached);
+      return { plan: cached, cached: true };
+    } catch (e) {}
+  }
+  const plan = await planRawFiles(job.sourceRoot || '/storage/emulated/0/Roms/TloD unpacked', collectFiles);
+  validateRawPlan(plan);
+  if (cachePath) {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    fs.writeFileSync(cachePath, JSON.stringify(plan));
+  }
+  return { plan: plan, cached: false };
+}
+
+async function stopApp(xbox, cfg, pfn, out) {
+  try {
+    await xbox.killApp(cfg, pfn);
+    out.steps.push('app gestoppt');
+    return true;
+  } catch (e) {
+    const message = String((e && e.message) || e);
+    if (!/Failed to terminate the application/i.test(message)) throw e;
+    out.steps.push('app war bereits gestoppt');
+    return false;
+  }
+}
+
 function updateConfig(text) {
   const lines = String(text || '').split(/\r?\n/);
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -93,12 +124,11 @@ function tiramisuPost(hostIp, urlPath) {
 async function run(ctx, job, out) {
   const xbox = ctx.xboxApi;
   const cfg = ctx.xboxCfg || {};
-  const sourceRoot = job.sourceRoot || '/storage/emulated/0/Roms/TloD unpacked';
-  const plan = await planRawFiles(sourceRoot, xbox.collectFiles);
-  validateRawPlan(plan);
+  const planned = await loadOrPlan(job, xbox.collectFiles);
+  const plan = planned.plan;
   out.rawFiles = plan.length;
-  out.steps.push('raw preflight ok: ' + plan.length + ' Dateien');
-  log('Preflight ok: ' + plan.length + ' Dateien');
+  out.steps.push((planned.cached ? 'raw preflight cache ok: ' : 'raw preflight ok: ') + plan.length + ' Dateien');
+  log((planned.cached ? 'Preflight-Cache ok: ' : 'Preflight ok: ') + plan.length + ' Dateien');
 
   const jarPath = path.resolve(__dirname, '..', job.jarRelPath);
   const jarBuf = fs.readFileSync(jarPath);
@@ -136,9 +166,8 @@ async function run(ctx, job, out) {
     const configPath = path.join(tmp, 'config.conf');
     fs.writeFileSync(configPath, updateConfig(configText));
 
-    await xbox.killApp(cfg, pfn);
+    await stopApp(xbox, cfg, pfn, out);
     await sleep(3000);
-    out.steps.push('app gestoppt');
 
     const deletion = await xbox.deleteTree(cfg, 'LocalAppData', pfn, overlayDest + '/files');
     out.oldOverlayDelete = deletion;
@@ -225,4 +254,4 @@ async function run(ctx, job, out) {
   }
 }
 
-module.exports = { run: run, planRawFiles: planRawFiles, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath };
+module.exports = { run: run, planRawFiles: planRawFiles, loadOrPlan: loadOrPlan, stopApp: stopApp, validateRawPlan: validateRawPlan, updateConfig: updateConfig, discPath: discPath };

@@ -71,3 +71,21 @@ test('existing-files config is enabled without dropping other settings', functio
   assert.equal(rawBoot.updateConfig('window_width=1280\nuse_existing_files=false\nlow_memory_unpacker=true\n'), 'window_width=1280\nuse_existing_files=true\nlow_memory_unpacker=true\n');
   assert.equal(rawBoot.updateConfig('window_width=1280\n'), 'window_width=1280\nuse_existing_files=true\n');
 });
+
+test('raw preflight cache avoids a second full tree walk', async function (t) {
+  const root = makeCompleteTree(t);
+  const planCachePath = path.join(root, 'cache', 'plan.json');
+  const job = { sourceRoot: root, planCachePath: planCachePath };
+  const first = await rawBoot.loadOrPlan(job, xbox.collectFiles);
+  assert.equal(first.cached, false);
+  const second = await rawBoot.loadOrPlan(job, async function () { throw new Error('unexpected tree walk'); });
+  assert.equal(second.cached, true);
+  assert.equal(second.plan.length, first.plan.length);
+});
+
+test('stopApp accepts an already stopped console app', async function () {
+  const out = { steps: [] };
+  const xbox = { killApp: async function () { throw new Error('Portal HTTP 400: {"ErrorMessage":"Failed to terminate the application."}'); } };
+  assert.equal(await rawBoot.stopApp(xbox, {}, 'pfn', out), false);
+  assert.deepEqual(out.steps, ['app war bereits gestoppt']);
+});
