@@ -428,6 +428,17 @@ module.exports = function (ctx) {
         } catch (e) { log('App-Suche fehlgeschlagen - nutze Fallback: ' + String((e && e.message) || e)); }
         pfn = pfn || family;
         out.pfn = pfn;
+        // Gate-Vorstufe: Antwortet das Portal bereits (User hat die App
+        // manuell im Foreground gestartet), wird die App NICHT gekillt —
+        // der manuelle Foreground-Zustand ist genau das, was wir brauchen.
+        let alreadyUp = false;
+        for (let pre = 0; pre < 10 && !alreadyUp; pre++) {
+          try { await portalGet(); alreadyUp = true; } catch (e) { if (pre < 9) await sleep(1000); }
+        }
+        if (alreadyUp) {
+          out.steps.push('gate vorlauf: portal 9127 bereits UP (App laeuft, kein Kill)');
+          log('Foreground-Gate: Portal bereits UP — App laeuft, kein Kill/Re-Launch');
+        } else {
         try { await xbox.killApp(cfg, pfn); out.steps.push('kill ok (gate)'); }
         catch (e) { out.steps.push('kill ignoriert (gate): ' + String((e && e.message) || e).slice(0, 100)); }
         await sleep(3000);
@@ -439,8 +450,9 @@ module.exports = function (ctx) {
           if (poll > 0) await sleep(1000);
           try { await portalGet(); gateUp = true; } catch (e) { /* weiter */ }
         }
-        out.gatePortalUp = gateUp;
-        if (!gateUp) {
+        }
+        out.gatePortalUp = gateUp || alreadyUp;
+        if (!gateUp && !alreadyUp) {
           out.ok = false;
           out.error = 'FOREGROUND-GATE: Portal 9127 nach WDP-Launch nicht erreichbar (120 s) — Lauf abgebrochen, zaehlt nicht, keine Dateien gepusht';
           log('GATE-ABBRUCH: ' + out.error);
