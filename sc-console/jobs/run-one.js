@@ -90,7 +90,81 @@ module.exports = function (ctx) {
         }
         return out;
       }
-      if (job.mode === 'sc-ab') {
+      if (job.mode === 'probe-console') {
+        // Konsolen-Reichweiten-Probe NACH Reboot (Dirigent): WDP 11443 via
+        // listApps, App-Start, Portal-9127-Poll — KEIN Spielstart, KEIN
+        // Jar-/Config-/Version-Push, KEIN ISO-Zugriff. Bei Portal-aus werden
+        // die Tiramisu-Startup-Logs aus dem Overlay gelesen und gemeldet.
+        const xbox = ctx.xboxApi;
+        const cfg = ctx.xboxCfg || {};
+        const host = String(cfg.host || '').trim();
+        if (!host) throw new Error('Xbox nicht konfiguriert');
+        const sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+        const family = job.tiramisuFamily || 'Xan.Tiramisu_x81jywntpvgne';
+        let pfn = job.tiramisuFullName || '';
+        try {
+          const res = await xbox.listApps(cfg);
+          const apps = (res && res.apps) || [];
+          const app = apps.find(function (a) { return /Tiramisu/i.test(String((a && (a.fullName || a.name)) || '')); });
+          if (app && app.fullName) pfn = app.fullName;
+          out.wdpOk = true;
+          out.appCount = apps.length;
+          out.steps.push('wdp 11443 ok (' + apps.length + ' Apps)');
+          log('WDP ok: ' + apps.length + ' Apps');
+        } catch (e) {
+          out.wdpOk = false;
+          out.error = 'WDP nicht erreichbar: ' + String((e && e.message) || e);
+          log(out.error);
+          throw new Error(out.error);
+        }
+        pfn = pfn || family;
+        out.pfn = pfn;
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+        await sleep(3000);
+        await xbox.launchApp(cfg, null, family, pfn);
+        out.steps.push('app gestartet');
+        log('App gestartet: ' + pfn);
+        const http = require('http');
+        const portalGet = function () {
+          return new Promise(function (res, rej) {
+            const rq = http.request({ host: host, port: 9127, path: '/', method: 'GET', timeout: 1200 }, function (r) { r.resume(); res('up'); });
+            rq.on('timeout', function () { rq.destroy(); rej(new Error('portal timeout')); });
+            rq.on('error', function (e) { rej(e); });
+            rq.end();
+          });
+        };
+        let portalUp = false;
+        let attempts = 0;
+        for (let attempt = 1; attempt <= 4 && !portalUp; attempt++) {
+          if (attempt > 1) { await xbox.launchApp(cfg, null, family, pfn); log('Probe: App re-gestartet (Versuch ' + attempt + ')'); }
+          for (let poll = 0; poll < 25 && !portalUp; poll++) {
+            if (poll > 0) await sleep(1000);
+            try { await portalGet(); portalUp = true; } catch (e) { /* weiter */ }
+          }
+          attempts = attempt;
+        }
+        out.portal9127Up = portalUp;
+        out.portalAttempts = attempts;
+        out.steps.push(portalUp ? 'portal 9127 UP (Versuch ' + attempts + ')' : 'portal 9127 DOWN nach ' + attempts + ' Versuchen');
+        log(portalUp ? 'Portal 9127 antwortet (Versuch ' + attempts + ')' : 'Portal 9127 antwortet NICHT (' + attempts + ' Versuche)');
+        if (!portalUp) {
+          for (const lf of [['drive_c/_z_write', 'guest-console.log'], ['drive_c/_z_write', 'tiramisu_startup_crash.log'], ['drive_c/_z_write/jdk25/bin', 'tiramisu_startup_crash.log']]) {
+            try {
+              const r = await xbox.readFile(cfg, 'LocalAppData', pfn, lf[0], lf[1]);
+              out['startuplog_' + lf[1]] = r.content;
+              log('== ' + lf[1] + ' (' + lf[0] + ') ==');
+              String(r.content).split(/\r?\n/).forEach(function (l) { if (l) log('LOG|' + l); });
+            } catch (e) { log('Startup-Log nicht da (' + lf[0] + '/' + lf[1] + '): ' + String((e && e.message) || e).slice(0, 120)); }
+          }
+        }
+        try {
+          const shot = path.join(dir, 'screenshot-' + Date.now() + '.png');
+          await xbox.screenshot(cfg, shot);
+          out.screenshot = shot;
+        } catch (e) { /* optional */ }
+        try { await xbox.killApp(cfg, pfn); } catch (e) { /* erwartbar */ }
+        out.ok = portalUp;
+      } else if (job.mode === 'sc-ab') {
         // WP2 SC-Stabilitaets-A/B (Freigabe 2026-12-26): voller SC-Lauf gegen
         // die INSTALLIERTE Tiramisu-.68 (kein Install, kein Paket-Change).
         // Pro Lauf genau eine Variable: das Varianten-Jar unter dem festen
