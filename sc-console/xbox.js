@@ -282,88 +282,101 @@ async function collectFiles(dir, prefix) {
 }
 
 async function buildZip(outFile, entries, onFile) {
-  const ws = fs.createWriteStream(outFile);
-  function writeChunk(c) {
-    return new Promise(function (resolve) {
-      if (ws.write(c)) resolve();
-      else ws.once('drain', resolve);
-    });
-  }
+  const fd = fs.openSync(outFile, 'w');
+  const write = function (buf, position) {
+    let written = 0;
+    while (written < buf.length) {
+      const count = fs.writeSync(fd, buf, written, buf.length - written, position === undefined || position === null ? null : position + written);
+      if (count <= 0) throw new Error('ZIP-Schreibfehler');
+      written += count;
+    }
+  };
   const central = [];
+  const buffer = Buffer.alloc(1024 * 1024);
+  const nativeCrc = typeof zlib.crc32 === 'function';
   let offset = 0;
   const now = new Date();
   const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
   const dosDate = (((now.getFullYear() - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
-  for (const e of entries) {
-    const stat = await fs.promises.stat(e.full);
-    const nameBuf = Buffer.from(e.name, 'utf8');
-    const crc = await crc32File(e.full);
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50, 0);
-    head.writeUInt16LE(20, 4);
-    head.writeUInt16LE(0, 6);
-    head.writeUInt16LE(0, 8);
-    head.writeUInt16LE(dosTime, 10);
-    head.writeUInt16LE(dosDate, 12);
-    head.writeUInt32LE(crc, 14);
-    head.writeUInt32LE(stat.size, 18);
-    head.writeUInt32LE(stat.size, 22);
-    head.writeUInt16LE(nameBuf.length, 26);
-    head.writeUInt16LE(0, 28);
-    const localOffset = offset;
-    await writeChunk(head);
-    await writeChunk(nameBuf);
-    offset += 30 + nameBuf.length;
-    await new Promise(function (resolve, reject) {
-      const rs = fs.createReadStream(e.full);
-      rs.on('data', function (chunk) {
-        if (!ws.write(chunk)) {
-          rs.pause();
-          ws.once('drain', function () { rs.resume(); });
+  try {
+    for (let index = 0; index < entries.length; index++) {
+      if (index > 0 && index % 64 === 0) await new Promise(function (resolve) { setImmediate(resolve); });
+      const e = entries[index];
+      const stat = fs.statSync(e.full);
+      const nameBuf = Buffer.from(e.name, 'utf8');
+      const head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0);
+      head.writeUInt16LE(20, 4);
+      head.writeUInt16LE(0x800, 6);
+      head.writeUInt16LE(0, 8);
+      head.writeUInt16LE(dosTime, 10);
+      head.writeUInt16LE(dosDate, 12);
+      head.writeUInt32LE(stat.size, 18);
+      head.writeUInt32LE(stat.size, 22);
+      head.writeUInt16LE(nameBuf.length, 26);
+      head.writeUInt16LE(0, 28);
+      const localOffset = offset;
+      write(head);
+      write(nameBuf);
+      offset += 30 + nameBuf.length;
+      const input = fs.openSync(e.full, 'r');
+      let crc = nativeCrc ? 0 : 0xffffffff;
+      try {
+        for (;;) {
+          const count = fs.readSync(input, buffer, 0, buffer.length, null);
+          if (!count) break;
+          const chunk = buffer.subarray(0, count);
+          crc = nativeCrc ? zlib.crc32(chunk, crc) : crc32Update(crc, chunk);
+          write(chunk);
         }
-      });
-      rs.on('end', resolve);
-      rs.on('error', reject);
-    });
-    offset += stat.size;
-    central.push({ nameBuf: nameBuf, crc: crc, size: stat.size, offset: localOffset });
-    if (onFile) onFile(e.name);
+      } finally {
+        fs.closeSync(input);
+      }
+      crc = nativeCrc ? (crc >>> 0) : ((crc ^ 0xffffffff) >>> 0);
+      const crcBuf = Buffer.alloc(4);
+      crcBuf.writeUInt32LE(crc, 0);
+      write(crcBuf, localOffset + 14);
+      offset += stat.size;
+      central.push({ nameBuf: nameBuf, crc: crc, size: stat.size, offset: localOffset });
+      if (onFile) onFile(e.name);
+    }
+    const centralStart = offset;
+    for (const c of central) {
+      const cd = Buffer.alloc(46);
+      cd.writeUInt32LE(0x02014b50, 0);
+      cd.writeUInt16LE(20, 4);
+      cd.writeUInt16LE(20, 6);
+      cd.writeUInt16LE(0x800, 8);
+      cd.writeUInt16LE(0, 10);
+      cd.writeUInt16LE(dosTime, 12);
+      cd.writeUInt16LE(dosDate, 14);
+      cd.writeUInt32LE(c.crc, 16);
+      cd.writeUInt32LE(c.size, 20);
+      cd.writeUInt32LE(c.size, 24);
+      cd.writeUInt16LE(c.nameBuf.length, 28);
+      cd.writeUInt16LE(0, 30);
+      cd.writeUInt16LE(0, 32);
+      cd.writeUInt16LE(0, 34);
+      cd.writeUInt16LE(0, 36);
+      cd.writeUInt32LE(0, 38);
+      cd.writeUInt32LE(c.offset, 42);
+      write(cd);
+      write(c.nameBuf);
+      offset += 46 + c.nameBuf.length;
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(0, 4);
+    end.writeUInt16LE(0, 6);
+    end.writeUInt16LE(central.length, 8);
+    end.writeUInt16LE(central.length, 10);
+    end.writeUInt32LE(offset - centralStart, 12);
+    end.writeUInt32LE(centralStart, 16);
+    end.writeUInt16LE(0, 20);
+    write(end);
+  } finally {
+    fs.closeSync(fd);
   }
-  const centralStart = offset;
-  for (const c of central) {
-    const cd = Buffer.alloc(46);
-    cd.writeUInt32LE(0x02014b50, 0);
-    cd.writeUInt16LE(20, 4);
-    cd.writeUInt16LE(20, 6);
-    cd.writeUInt16LE(0, 8);
-    cd.writeUInt16LE(0, 10);
-    cd.writeUInt16LE(dosTime, 12);
-    cd.writeUInt16LE(dosDate, 14);
-    cd.writeUInt32LE(c.crc, 16);
-    cd.writeUInt32LE(c.size, 20);
-    cd.writeUInt32LE(c.size, 24);
-    cd.writeUInt16LE(c.nameBuf.length, 28);
-    cd.writeUInt16LE(0, 30);
-    cd.writeUInt16LE(0, 32);
-    cd.writeUInt16LE(0, 34);
-    cd.writeUInt16LE(0, 36);
-    cd.writeUInt32LE(0, 38);
-    cd.writeUInt32LE(c.offset, 42);
-    await writeChunk(cd);
-    await writeChunk(c.nameBuf);
-    offset += 46 + c.nameBuf.length;
-  }
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(0, 4);
-  end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(central.length, 8);
-  end.writeUInt16LE(central.length, 10);
-  end.writeUInt32LE(offset - centralStart, 12);
-  end.writeUInt32LE(centralStart, 16);
-  end.writeUInt16LE(0, 20);
-  await writeChunk(end);
-  await new Promise(function (resolve) { ws.end(resolve); });
 }
 
 async function uploadFile(cfg, folder, pfn, dest, fileName, filePath, extract) {
@@ -786,4 +799,4 @@ async function pushEntries(cfg, entries, pfn, dest, options) {
   }
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, pushEntries: pushEntries, collectFiles: collectFiles, crc32File: crc32File, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, pushEntries: pushEntries, collectFiles: collectFiles, buildZip: buildZip, crc32File: crc32File, installAppx: installAppx, deleteFile: deleteFile, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
