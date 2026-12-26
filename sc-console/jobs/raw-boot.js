@@ -5,6 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const runOutcome = require('../run-outcome.js');
 
 function log(msg) { console.log(new Date().toISOString(), '[raw-boot]', msg); }
 function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -304,6 +305,16 @@ async function run(ctx, job, out) {
     out.pullDir = pulled && pulled.dir;
     out.pulledFiles = pulled && pulled.files ? pulled.files.length : 0;
     out.steps.push('logs: ' + (pulled && pulled.message));
+    try {
+      out.runOutcome = await runOutcome.classifyRun(pulled, { freshLogs: job.freshLogs === true });
+      out.steps.push('laufauswertung: ' + out.runOutcome.status);
+      if (out.pullDir) {
+        fs.writeFileSync(path.join(out.pullDir, 'run-outcome.json'), JSON.stringify(out.runOutcome, null, 2));
+      }
+    } catch (e) {
+      out.runOutcome = { status: 'analysis_failed', error: String((e && e.message) || e) };
+      out.steps.push('laufauswertung fehlgeschlagen: ' + out.runOutcome.error);
+    }
     out.ok = gameStart === 'ok' && pushed.failedChunks.length === 0;
     if (!out.ok) out.error = pushed.failedChunks.length ? 'Partieller Raw-Baum; Chunks fehlend: ' + pushed.failedChunks.join(', ') + '; Spielstart: ' + gameStart : gameStart;
     if (out.pullDir) fs.writeFileSync(path.join(out.pullDir, 'raw-boot-result.json'), JSON.stringify(out, null, 1));

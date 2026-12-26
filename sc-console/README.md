@@ -42,6 +42,15 @@ stabil und familietauglich bleiben soll.
   werden Download und Installation übersprungen; bei fehlendem Fund oder
   Abfragefehler bricht er vor Download und Boot ab und nennt sichtbare
   Tiramisu-Kandidaten.
+- **Session-sichere Lauf-Auswertung**: Nach dem Log-Pull schreibt der Raw-Boot
+  `run-outcome.json` mit OpenGL-Stadium, Capability, Exit-Code, GC und
+  Present-Markern. Dabei wird nur die letzte Tiramisu-Session ausgewertet;
+  alte `hs_err`-Dateien gelten nicht als neuer Absturz. Das bisherige `ok`
+  bleibt eine technische Automatisierungsaussage, kein Spielbarkeitsergebnis.
+- **Inaktive GC/CPU-Vorlagen**: Unter `jobs/templates/` liegen drei
+  nicht ausgeführte `.72`-Jobs mit explizitem Serial/G1 und unterschiedlicher
+  CPU-Zahl. Ablauf und Erfolgskriterien stehen in der
+  [Experiment-Matrix](artifacts/serial-reflections/experiment-matrix.md).
 
 ## Setup (Homedroid-Dashboard)
 
