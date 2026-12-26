@@ -1,8 +1,10 @@
 {
-  "name": "raw-chunk5-files-report-1",
+  "name": "raw-chunk5-direct-repair-1",
   "mode": "sc-raw-plan-slice",
   "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
-  "startIndex": 62373,
-  "count": 16,
-  "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-files.json"
+  "startIndex": 62374,
+  "count": 6,
+  "push": true,
+  "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
+  "outputPath": "/storage/emulated/0/sc-console/raw-chunk5-direct-repair.json"
 }
