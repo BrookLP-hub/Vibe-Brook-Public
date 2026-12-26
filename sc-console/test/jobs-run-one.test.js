@@ -1,0 +1,102 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const runOne = require('../jobs/run-one.js');
+
+// Der Runner liegt in sc-console/jobs; seine pending.json liegt im echten
+// Modulverzeichnis. Fuer die Tests wird das Modulverzeichnis per Kopie
+// isoliert: einfacher ist, temporaer die echte pending.json zu vermeiden und
+// direkt gegen das Modul zu testen, sobald keine pending.json existiert —
+// deshalb testet dieser Satz (1) den Noop-Fall im sauberen Checkout und
+// (2+3) die Lauflogik ueber einen gemockten ctx mit echter pending.json,
+// die der Test selbst anlegt und wieder entfernt.
+
+const PENDING = path.join(__dirname, '..', 'jobs', 'pending.json');
+
+function cleanup() {
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'jobs'))) {
+    if (/^(pending|done-|result)/.test(f)) {
+      try { fs.unlinkSync(path.join(__dirname, '..', 'jobs', f)); } catch (e) {}
+    }
+  }
+}
+
+function makeXboxApi(calls) {
+  return {
+    killApp: async function (cfg, pfn) { calls.kill.push(pfn); return { ok: true }; },
+    installAppx: async function (cfg, files) { calls.install.push(files); return { ok: true, files: files.length }; },
+    launchApp: async function (cfg, rid, fam, pfn) { calls.launch.push(pfn); return { ok: true, message: 'gestartet ' + pfn }; },
+    readFile: async function (cfg, folder, pfn, sub, name) { calls.log.push({ pfn: pfn, sub: sub, name: name }); return { content: 'SCUWPP_PROBE stage=ok' }; },
+    screenshot: async function (cfg, out) { calls.shot.push(out); return { ok: true }; }
+  };
+}
+
+test('run-one: ohne pending.json kein Lauf und keine Fehler', async function () {
+  cleanup();
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const r = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
+  assert.equal(r.ran, false);
+  assert.equal(calls.install.length, 0);
+  cleanup();
+});
+
+test('run-one: Hash-Gate blockt abweichenden SHA und entfernt pending.json', async function () {
+  cleanup();
+  const msixPath = path.join(os.tmpdir(), 'job-msix.bin');
+  fs.writeFileSync(msixPath, 'payload-0.1.0.3');
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-hash-gate',
+    msixPath: msixPath,
+    expectedSha256: crypto.createHash('sha256').update('anders').digest('hex'),
+    packageFullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2',
+    packageFamilyName: 'SCUWPP.Probe_jgt2thyfy5ex2',
+    waitMs: 1
+  }));
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const r = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /HASH-STIMMT-NICHT/);
+  assert.equal(calls.install.length, 0);
+  assert.equal(fs.existsSync(PENDING), false);
+  assert.ok(fs.readdirSync(path.join(__dirname, '..', 'jobs')).some(f => /^done-/.test(f)));
+  cleanup();
+  fs.unlinkSync(msixPath);
+});
+
+test('run-one: korrekter Hash -> kill/install/launch/log/screenshot, One-Shot', async function () {
+  cleanup();
+  const msixPath = path.join(os.tmpdir(), 'job-msix.bin');
+  fs.writeFileSync(msixPath, 'payload-0.1.0.3');
+  const sha = crypto.createHash('sha256').update('payload-0.1.0.3').digest('hex');
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-voller-lauf',
+    msixPath: msixPath,
+    expectedSha256: sha,
+    killPackageFullName: 'SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2',
+    packageFullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2',
+    packageFamilyName: 'SCUWPP.Probe_jgt2thyfy5ex2',
+    logSubPath: 'LocalState/SCUWPP/probe',
+    logFileName: 'scuwpp_probe.log',
+    waitMs: 1
+  }));
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const r = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
+  assert.equal(r.ok, true);
+  assert.deepEqual(calls.kill, ['SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2']);
+  assert.equal(calls.install.length, 1);
+  assert.deepEqual(calls.launch, ['SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2']);
+  assert.equal(calls.log.length, 1);
+  assert.equal(calls.shot.length, 1);
+  assert.match(r.logContent, /stage=ok/);
+  const result = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'jobs', 'result.json'), 'utf8'));
+  assert.equal(result.ok, true);
+  const second = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
+  assert.equal(second.ran, false);
+  cleanup();
+  fs.unlinkSync(msixPath);
+});

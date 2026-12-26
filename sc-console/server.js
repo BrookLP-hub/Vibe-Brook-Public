@@ -392,6 +392,17 @@ try {
   log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
 }
 
+// ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
+try {
+  const jobRunner = require('./jobs/run-one')({ xboxApi: xboxApi, xboxCfg: XBOX_CFG });
+  jobRunner.run().then(function (r) {
+    if (r && r.ran === false) { if (r.error) log('Einmal-Job abgebrochen: ' + r.error); return; }
+    log('Einmal-Job fertig: ' + (r.ok ? 'ok' : 'FEHLER: ' + r.error));
+  }).catch(function (e) { log('Einmal-Job fehlgeschlagen: ' + ((e && e.message) || e)); });
+} catch (err) {
+  log('Einmal-Job-Runner nicht verfuegbar: ' + ((err && err.message) || err));
+}
+
 server.listen(PORT, function () {
   log('sc-console laeuft auf Port ' + PORT + ' (Konfiguration: ' + CONFIG_PATH + ')');
 });
