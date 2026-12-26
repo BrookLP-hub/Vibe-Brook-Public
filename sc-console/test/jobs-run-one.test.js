@@ -6,22 +6,27 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const runOne = require('../jobs/run-one.js');
-
-// Der Runner liegt in sc-console/jobs; seine pending.json liegt im echten
-// Modulverzeichnis. Fuer die Tests wird das Modulverzeichnis per Kopie
-// isoliert: einfacher ist, temporaer die echte pending.json zu vermeiden und
-// direkt gegen das Modul zu testen, sobald keine pending.json existiert —
-// deshalb testet dieser Satz (1) den Noop-Fall im sauberen Checkout und
-// (2+3) die Lauflogik ueber einen gemockten ctx mit echter pending.json,
-// die der Test selbst anlegt und wieder entfernt.
-
-const PENDING = path.join(__dirname, '..', 'jobs', 'pending.json');
+const SOURCE_ROOT = path.join(__dirname, '..');
+const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-run-one-tests-'));
+const SOURCE_JOBS = path.join(SOURCE_ROOT, 'jobs');
+fs.cpSync(SOURCE_JOBS, path.join(TEMP_ROOT, 'jobs'), {
+  recursive: true,
+  filter: function (source) {
+    const relative = path.relative(SOURCE_JOBS, source);
+    return !/^(pending\.json|done-.*|result\.json)$/.test(relative);
+  }
+});
+for (const name of fs.readdirSync(SOURCE_ROOT)) {
+  if (name.endsWith('.js')) fs.copyFileSync(path.join(SOURCE_ROOT, name), path.join(TEMP_ROOT, name));
+}
+const runOne = require(path.join(TEMP_ROOT, 'jobs', 'run-one.js'));
+const PENDING = path.join(TEMP_ROOT, 'jobs', 'pending.json');
+process.once('exit', function () { fs.rmSync(TEMP_ROOT, { recursive: true, force: true }); });
 
 function cleanup() {
-  for (const f of fs.readdirSync(path.join(__dirname, '..', 'jobs'))) {
+  for (const f of fs.readdirSync(path.join(TEMP_ROOT, 'jobs'))) {
     if (/^(pending|done-|result)/.test(f)) {
-      try { fs.unlinkSync(path.join(__dirname, '..', 'jobs', f)); } catch (e) {}
+      try { fs.unlinkSync(path.join(TEMP_ROOT, 'jobs', f)); } catch (e) {}
     }
   }
 }
@@ -68,7 +73,7 @@ test('run-one: Hash-Gate blockt abweichenden SHA und entfernt pending.json', asy
   assert.match(r.error, /HASH-STIMMT-NICHT/);
   assert.equal(calls.install.length, 0);
   assert.equal(fs.existsSync(PENDING), false);
-  assert.ok(fs.readdirSync(path.join(__dirname, '..', 'jobs')).some(f => /^done-/.test(f)));
+  assert.ok(fs.readdirSync(path.join(TEMP_ROOT, 'jobs')).some(f => /^done-/.test(f)));
   cleanup();
   fs.unlinkSync(msixPath);
 });
@@ -98,7 +103,7 @@ test('run-one: korrekter Hash -> kill/install/launch/log/screenshot, One-Shot', 
   assert.equal(calls.log.length, 1);
   assert.equal(calls.shot.length, 1);
   assert.match(r.logContent, /stage=ok/);
-  const result = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'jobs', 'result.json'), 'utf8'));
+  const result = JSON.parse(fs.readFileSync(path.join(TEMP_ROOT, 'jobs', 'result.json'), 'utf8'));
   assert.equal(result.ok, true);
   const second = await runOne({ xboxApi: makeXboxApi(calls), xboxCfg: {} }).run();
   assert.equal(second.ran, false);
@@ -130,7 +135,7 @@ test('run-one: killAfterWait holt das gesperrte Log nach dem Force-Stop', async 
   assert.match(r.logContentAfterKill, /stage=ok/);
   assert.deepEqual(calls.kill.slice(-2), ['SCUWPP.Probe_0.1.0.2_x64__jgt2thyfy5ex2', 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2']);
   assert.equal(calls.log.length, 1);
-  const result = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'jobs', 'result.json'), 'utf8'));
+  const result = JSON.parse(fs.readFileSync(path.join(TEMP_ROOT, 'jobs', 'result.json'), 'utf8'));
   assert.equal(result.ok, true);
   cleanup();
   fs.unlinkSync(msixPath);

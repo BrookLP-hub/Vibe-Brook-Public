@@ -1,0 +1,24 @@
+{
+  "name": "sc-072-explicit-serial-onecpu-1",
+  "mode": "sc-release-raw-boot",
+  "releaseTag": "v0.2.54.72",
+  "msixUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.72/Tiramisu.msix",
+  "certUrl": "https://github.com/BrookLP-hub/Tiramisu/releases/download/v0.2.54.72/dev.cer",
+  "expectedSha256": "49062762c889481ae0ca18bc2e1f9b3d1ca20b2903435567c075d03fe4dcaf68",
+  "skipInstallIfPresent": true,
+  "rawBoot": {
+    "sourceRoot": "/storage/emulated/0/Roms/TloD unpacked",
+    "planCachePath": "/storage/emulated/0/sc-console/raw-boot-plan.json",
+    "token": "raw072explicitserialonecpu20261226a",
+    "skipRawPush": true,
+    "assumeConfirmedChunks": [1, 2, 3, 4, 5, 6, 7, 8],
+    "freshLogs": true,
+    "extraJvmArgs": "-XX:-ClassUnloading -XX:ActiveProcessorCount=1 -XX:+UseSerialGC",
+    "jarRelPath": "artifacts/serial-reflections/lod-game-ab5dfe5ba6d4c07464a2f0e67985b9e77e2f7bdb.jar",
+    "expectedJarSha256": "11a7e852d60beefd0b9a9151adaf3536722337da647004bfdb188ee689abfe3a",
+    "game": "severedchains",
+    "tiramisuFamily": "Xan.Tiramisu_x81jywntpvgne",
+    "waitMs": 90000,
+    "saveRoot": "/storage/emulated/0/XboxLogs"
+  }
+}
