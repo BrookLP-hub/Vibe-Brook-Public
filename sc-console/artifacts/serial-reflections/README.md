@@ -41,3 +41,21 @@ Der kontrollierte Konsolenjob verwendet weiter Tiramisu `0.2.54.71`,
 überspringt Download und Installation nur bei exakt nachgewiesener `.71` mit
 demselben Paketfamily-Fallback wie der Raw-Boot; andernfalls bricht der Job vor
 Download und Boot ab und nennt sichtbare Tiramisu-Kandidaten.
+
+## Hardware-Ergebnis
+
+Der erste Konsolenlauf (`2026-12-26T12-53-14-706Z`) kam im Gegensatz zum
+Kontroll-JAR über den alten `SymbolTable::do_lookup`-Absturz hinaus: Alle drei
+Mods wurden gefunden und geladen. Danach stürzte `GC Thread#6` bei
+`jvm.dll+0x3c3755` im parallelen G1-Code-Root-Cleanup ab. Die Disassembly und
+die OpenJDK-25-Quellen ordnen die Stelle `G1CodeRootSetHashTable::bulk_remove`
+beziehungsweise `ConcurrentHashTable::do_bulk_delete_locked_for` zu; ein Node-
+Zeiger in der Kette war `0x9`. Das beweist einen veränderten Fehlerpfad, aber
+nicht die Ursache der Speicherkorruption.
+
+Ein zweiter Lauf mit zusätzlich `-XX:-ClassUnloading`
+(`2026-12-26T13-05-33-374Z`) umging diesen GC-Pfad. Wieder wurden alle Mods
+geladen und die Event-Verarbeitung gestartet. Kurz danach trat jedoch erneut
+`0xc0000374` bei einer 16-Byte-Allokation auf (`seq=159568`, Detector
+`jvm.dll+0x7a2542`). Kein Lauf erreichte den Renderer oder einen Present;
+die serielle Reflections-Änderung ist daher kein Gesamtfix.
