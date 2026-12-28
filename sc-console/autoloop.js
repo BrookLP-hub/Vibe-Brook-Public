@@ -694,6 +694,8 @@ module.exports = function start(ctx) {
             ['jvm-diag', /jvm-diag:/, 96],
             ['quarantine', /QUARANTINE|DOUBLE FREE/, 96],
             ['sync-wait', /sync: (PARKED|WAIT-PARK|WAIT-WOKE|GAP-SEM-RELEASE|WAIT-FAST)/, 96],
+            ['thread-create', /thread: CreateThread/, 64],
+            ['qpc-spin', /qpcspin=/, 12],
             ['jvmlog-writes', /jvm\.log/, 6],
             // .269 FIX 53h: Beweis-Pattern fuer die printf-Bridge (Fix 62/62b)
             // und die UL-Dateien selbst.
@@ -779,37 +781,60 @@ module.exports = function start(ctx) {
           const asArr = function (lst) {
             return Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
           };
+          // Die .86-Runde zeigte: der alte Temp-Extrakt ist nicht die
+          // geladene Version. Seit .87 loggt qpcspin= den Host-Pfad des
+          // geladenen Moduls; RVAs und Pfad kommen jetzt aus dem Log.
           let sdlEntry = null;
           let sdlSub = '';
-          // BFS ueber das Spielverzeichnis (Tiefe 3) plus die LWJGL-
-          // Natives-Extraktionsverzeichnisse unter drive_c/Temp (dort
-          // liegen lwjgl.dll und SDL3.dll zur Laufzeit).
-          const queue = [
-            { sub: 'games/severedchains', depth: 0 },
-            { sub: 'drive_c/Temp', depth: 0 }
-          ];
-          const seenSub = {};
-          while (queue.length && !sdlEntry) {
-            const d = queue.shift();
-            if (!d || seenSub[d.sub]) continue;
-            seenSub[d.sub] = true;
-            let arr = [];
+          let sdlName = 'SDL3.dll';
+          let spinRvasLive = [];
+          if (tlogLocal) {
             try {
-              arr = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, d.sub));
-            } catch (e2) { continue; }
-            sdlEntry = arr.find(function (e) { return findSdl.test(String((e && (e.name || e.Name)) || '')); });
-            if (sdlEntry) { sdlSub = d.sub; break; }
-            for (const e of arr) {
-              const nm = String((e && (e.name || e.Name)) || '');
-              const t = Number((e && (e.type !== undefined ? e.type : e.Type)));
-              if (t !== 16) continue;
-              if (d.depth === 0 && d.sub === 'drive_c/Temp' && !/^lwjgl/i.test(nm)) continue;
-              queue.push({ sub: d.sub + '/' + nm, depth: d.depth + 1 });
-              if (d.depth >= 2) continue;
+              const fullLogText = fs.readFileSync(tlogLocal.local, 'utf8');
+              const qm = fullLogText.match(/qpcspin=[^\r\n]*/g) || [];
+              const lastQ = qm.length ? qm[qm.length - 1] : '';
+              const pm = lastQ.match(/(\S+)\+0x[0-9a-f]+ path=(\S+)/);
+              if (pm) {
+                sdlName = pm[1];
+                const hp = pm[2].replace(/\\/g, '/');
+                const lm = hp.match(/LocalState\/(.+)$/);
+                if (lm) sdlSub = lm[1];
+              }
+              const cm = lastQ.match(/\S+\+0x([0-9a-f]+)/g) || [];
+              for (const c of cm) {
+                const rm = c.match(/\+0x([0-9a-f]+)$/);
+                if (rm) spinRvasLive.push(parseInt(rm[1], 16));
+              }
+            } catch (e3) { /* Log nicht lesbar: Fallback unten */ }
+          }
+          if (!sdlSub) {
+            const queue = [
+              { sub: 'games/severedchains', depth: 0 },
+              { sub: 'drive_c/Temp', depth: 0 }
+            ];
+            const seenSub = {};
+            while (queue.length && !sdlEntry) {
+              const d = queue.shift();
+              if (!d || seenSub[d.sub]) continue;
+              seenSub[d.sub] = true;
+              let arr = [];
+              try {
+                arr = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, d.sub));
+              } catch (e2) { continue; }
+              sdlEntry = arr.find(function (e) { return findSdl.test(String((e && (e.name || e.Name)) || '')); });
+              if (sdlEntry) { sdlSub = d.sub; sdlName = String((sdlEntry && (sdlEntry.name || sdlEntry.Name)) || 'SDL3.dll'); break; }
+              for (const e of arr) {
+                const nm = String((e && (e.name || e.Name)) || '');
+                const t = Number((e && (e.type !== undefined ? e.type : e.Type)));
+                if (t !== 16) continue;
+                if (d.depth === 0 && d.sub === 'drive_c/Temp' && !/^lwjgl/i.test(nm)) continue;
+                queue.push({ sub: d.sub + '/' + nm, depth: d.depth + 1 });
+                if (d.depth >= 2) continue;
+              }
             }
           }
-          if (sdlEntry) {
-            const sdlName = String((sdlEntry && (sdlEntry.name || sdlEntry.Name)) || 'SDL3.dll');
+          const spinRvasEff = spinRvasLive.length ? spinRvasLive : spinRvas;
+          if (sdlSub) {
             const sdlLocal = path.join(pulled.dir, 'SDL3.dll.tmp');
             const dl = await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, sdlSub, sdlName, sdlLocal);
             const st = fs.statSync(sdlLocal);
@@ -832,9 +857,9 @@ module.exports = function start(ctx) {
                 rawPtr: sh.readUInt32LE(20)
               });
             }
-            const outLines = ['SDL3.dll size=' + st.size + ' from=' + sdlSub + '/' + sdlName];
+            const outLines = ['SDL3.dll size=' + st.size + ' from=' + sdlSub + '/' + sdlName + ' rvas=' + JSON.stringify(spinRvasEff)];
             outLines.push('sections=' + JSON.stringify(sections));
-            for (const rva of spinRvas) {
+            for (const rva of spinRvasEff) {
               const sec = sections.find(function (s2) {
                 return rva >= s2.virtualAddress && rva < s2.virtualAddress + Math.max(s2.virtualSize, s2.rawSize);
               });
