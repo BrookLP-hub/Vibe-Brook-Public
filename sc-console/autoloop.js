@@ -767,6 +767,86 @@ module.exports = function start(ctx) {
         }
       }
 
+      // .324 DIAG-Unterstützung: Der .84-Fund (QPC-Spin komplett in
+      // SDL3.dll) braucht die echte Binärdatei. Lade SDL3.dll aus dem
+      // Spielverzeichnis und lege base64-Slices um die bekannten Spin-
+      // RVAs in den Pull-Bucket (RVA->File-Offset über die PE-Section-
+      // Tabelle). Die DLL selbst bleibt nicht im Bucket.
+      if (pulled && pulled.dir) {
+        try {
+          const spinRvas = [0x1769ff, 0x2b80b0, 0xd0998, 0x16c140, 0x16bf90];
+          const findSdl = /SDL3\.dll$/i;
+          const asArr = function (lst) {
+            return Array.isArray(lst) ? lst : ((lst && (lst.items || lst.files || lst.Entries)) || []);
+          };
+          let sdlEntry = null;
+          let sdlSub = '';
+          const roots = ['games/severedchains', 'games/severedchains/lib', 'games/severedchainss'];
+          for (const root of roots) {
+            try {
+              const arr = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, root));
+              sdlEntry = arr.find(function (e) { return findSdl.test(String((e && (e.name || e.Name)) || '')); });
+              if (sdlEntry) { sdlSub = root; break; }
+              for (const e of arr) {
+                const t = Number((e && (e.type !== undefined ? e.type : e.Type)));
+                if (t !== 16) continue;
+                const sub2 = root + '/' + String((e && (e.name || e.Name)) || '');
+                const a2 = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, sub2));
+                sdlEntry = a2.find(function (x) { return findSdl.test(String((x && (x.name || x.Name)) || '')); });
+                if (sdlEntry) { sdlSub = sub2; break; }
+              }
+              if (sdlEntry) break;
+            } catch (e2) { /* Verzeichnis fehlt: naechster Kandidat */ }
+          }
+          if (sdlEntry) {
+            const sdlName = String((sdlEntry && (sdlEntry.name || sdlEntry.Name)) || 'SDL3.dll');
+            const sdlLocal = path.join(pulled.dir, 'SDL3.dll.tmp');
+            const dl = await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, sdlSub, sdlName, sdlLocal);
+            const st = fs.statSync(sdlLocal);
+            const fh = fs.openSync(sdlLocal, 'r');
+            const hdr = Buffer.alloc(0x400);
+            fs.readSync(fh, hdr, 0, 0x400, 0);
+            const peOff = hdr.readUInt32LE(0x3c);
+            const numSections = hdr.readUInt16LE(peOff + 6);
+            const sizeOpt = hdr.readUInt16LE(peOff + 20);
+            const sectOff = peOff + 24 + sizeOpt;
+            const sections = [];
+            for (let i = 0; i < numSections && i < 32; ++i) {
+              const sh = Buffer.alloc(40);
+              fs.readSync(fh, sh, 0, 40, sectOff + i * 40);
+              sections.push({
+                name: sh.toString('ascii', 0, 8).replace(/\0+$/, ''),
+                virtualSize: sh.readUInt32LE(8),
+                virtualAddress: sh.readUInt32LE(12),
+                rawSize: sh.readUInt32LE(16),
+                rawPtr: sh.readUInt32LE(20)
+              });
+            }
+            const outLines = ['SDL3.dll size=' + st.size + ' from=' + sdlSub + '/' + sdlName];
+            outLines.push('sections=' + JSON.stringify(sections));
+            for (const rva of spinRvas) {
+              const sec = sections.find(function (s2) {
+                return rva >= s2.virtualAddress && rva < s2.virtualAddress + Math.max(s2.virtualSize, s2.rawSize);
+              });
+              if (!sec) { outLines.push('RVA 0x' + rva.toString(16) + ' no-section'); continue; }
+              const fileOff = rva - sec.virtualAddress + sec.rawPtr;
+              const start = Math.max(sec.rawPtr, fileOff - 2048);
+              const buf = Buffer.alloc(4096);
+              fs.readSync(fh, buf, 0, 4096, start);
+              outLines.push('RVA 0x' + rva.toString(16) + ' section=' + sec.name + ' fileoff=0x' + fileOff.toString(16) + ' sliceoff=0x' + start.toString(16));
+              outLines.push(buf.toString('base64'));
+            }
+            fs.closeSync(fh);
+            fs.writeFileSync(path.join(pulled.dir, 'sdl3.rva-slices.b64.txt'), outLines.join('\n'));
+            fs.unlinkSync(sdlLocal);
+            lines.push('SDL3-RVA-Slices gesichert (5 RVAs, je 4 KiB)');
+            log('SDL3-RVA-Slices gesichert: sdl3.rva-slices.b64.txt');
+          }
+        } catch (e) {
+          lines.push('WARNUNG: SDL3-Slice-Pull fehlgeschlagen: ' + String((e && e.message) || e));
+        }
+      }
+
       const a = analyzeLogs(pulled);
       lines.push('Crash-Log: ' + a.crashEntries + ' Eintraege' + (a.hsErr ? ' + hs_err_pid!' : ''));
       if (a.firstFault) lines.push('  Fault: ' + a.firstFault);
