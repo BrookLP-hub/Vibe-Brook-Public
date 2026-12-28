@@ -381,9 +381,7 @@ const server = http.createServer(async function (req, res) {
 
 // ---------------- Autoloop (SC-Runde vollautomatisch) ----------------
 let autoloopApi = null;
-if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
-  log('Einmal-Job vorhanden: Autoloop fuer diesen Start deaktiviert');
-} else {
+function startAutoloop() {
   try {
     autoloopApi = require('./autoloop')({
       persistDir: path.dirname(CONFIG_PATH),
@@ -395,6 +393,11 @@ if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
     log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
+if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
+  log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
+} else {
+  startAutoloop();
+}
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
@@ -402,6 +405,10 @@ try {
   jobRunner.run().then(function (r) {
     if (r && r.ran === false) { if (r.error) log('Einmal-Job abgebrochen: ' + r.error); return; }
     log('Einmal-Job fertig: ' + (r.ok ? 'ok' : 'FEHLER: ' + r.error));
+    if (!autoloopApi) {
+      log('Einmal-Job beendet (pending.json -> done): Autoloop ohne Neustart aktiviert');
+      startAutoloop();
+    }
   }).catch(function (e) { log('Einmal-Job fehlgeschlagen: ' + ((e && e.message) || e)); });
 } catch (err) {
   log('Einmal-Job-Runner nicht verfuegbar: ' + ((err && err.message) || err));
