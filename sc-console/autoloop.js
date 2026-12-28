@@ -691,6 +691,8 @@ module.exports = function start(ctx) {
             ['autopilot', /autopilot status/, 4],
             ['profile-keys', /profile: \d+ keys applied/, 2],
             ['java-stderr', /Exception in thread|Error occurred during initialization|UnsatisfiedLink|ClassNot/, 10],
+            ['jvm-diag', /jvm-diag:/, 96],
+            ['quarantine', /QUARANTINE|DOUBLE FREE/, 96],
             ['jvmlog-writes', /jvm\.log/, 6],
             // .269 FIX 53h: Beweis-Pattern fuer die printf-Bridge (Fix 62/62b)
             // und die UL-Dateien selbst.
