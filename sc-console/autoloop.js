@@ -781,22 +781,32 @@ module.exports = function start(ctx) {
           };
           let sdlEntry = null;
           let sdlSub = '';
-          const roots = ['games/severedchains', 'games/severedchains/lib', 'games/severedchainss'];
-          for (const root of roots) {
+          // BFS ueber das Spielverzeichnis (Tiefe 3) plus die LWJGL-
+          // Natives-Extraktionsverzeichnisse unter drive_c/Temp (dort
+          // liegen lwjgl.dll und SDL3.dll zur Laufzeit).
+          const queue = [
+            { sub: 'games/severedchains', depth: 0 },
+            { sub: 'drive_c/Temp', depth: 0 }
+          ];
+          const seenSub = {};
+          while (queue.length && !sdlEntry) {
+            const d = queue.shift();
+            if (!d || seenSub[d.sub]) continue;
+            seenSub[d.sub] = true;
+            let arr = [];
             try {
-              const arr = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, root));
-              sdlEntry = arr.find(function (e) { return findSdl.test(String((e && (e.name || e.Name)) || '')); });
-              if (sdlEntry) { sdlSub = root; break; }
-              for (const e of arr) {
-                const t = Number((e && (e.type !== undefined ? e.type : e.Type)));
-                if (t !== 16) continue;
-                const sub2 = root + '/' + String((e && (e.name || e.Name)) || '');
-                const a2 = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, sub2));
-                sdlEntry = a2.find(function (x) { return findSdl.test(String((x && (x.name || x.Name)) || '')); });
-                if (sdlEntry) { sdlSub = sub2; break; }
-              }
-              if (sdlEntry) break;
-            } catch (e2) { /* Verzeichnis fehlt: naechster Kandidat */ }
+              arr = asArr(await xbox.listFiles(xboxCfg(), 'LocalAppData', pfn, d.sub));
+            } catch (e2) { continue; }
+            sdlEntry = arr.find(function (e) { return findSdl.test(String((e && (e.name || e.Name)) || '')); });
+            if (sdlEntry) { sdlSub = d.sub; break; }
+            for (const e of arr) {
+              const nm = String((e && (e.name || e.Name)) || '');
+              const t = Number((e && (e.type !== undefined ? e.type : e.Type)));
+              if (t !== 16) continue;
+              if (d.depth === 0 && d.sub === 'drive_c/Temp' && !/^lwjgl/i.test(nm)) continue;
+              queue.push({ sub: d.sub + '/' + nm, depth: d.depth + 1 });
+              if (d.depth >= 2) continue;
+            }
           }
           if (sdlEntry) {
             const sdlName = String((sdlEntry && (sdlEntry.name || sdlEntry.Name)) || 'SDL3.dll');
