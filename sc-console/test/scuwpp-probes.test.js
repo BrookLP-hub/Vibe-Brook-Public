@@ -50,7 +50,7 @@ function makeJob(tmp) {
 
 function makeHarness(tmp) {
   const apps = [];
-  const calls = { downloads: [], install: [], launch: [], kill: [], pulls: [], results: [], shots: [], locks: [] };
+  const calls = { downloads: [], install: [], launch: [], kill: [], pulls: [], results: [], shots: [], sleeps: [], locks: [] };
   let releases = 0;
   function addApp(prefix, version) {
     const family = prefix + '_khq91b3d51dba';
@@ -100,7 +100,7 @@ function makeHarness(tmp) {
     persistDir: tmp,
     xboxApi: xboxApi,
     xboxCfg: {},
-    sleep: async function () {},
+    sleep: async function (ms) { calls.sleeps.push(ms); },
     downloadFile: async function (url, dest) {
       calls.downloads.push(url);
       let content = 'cert';
@@ -320,5 +320,131 @@ test('registriertes Hauptpaket entscheidet trotz Installationsmeldung', async fu
     assert.equal(harness.calls.launch.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Screenshot-Fehler sind nicht fatal und der volle Zeitplan läuft weiter', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    probe.runSeconds = 3;
+    probe.screenshotsAtSeconds = [1, 2];
+    let attempts = 0;
+    harness.ctx.xboxApi.screenshot = async function (cfg, out) {
+      harness.calls.shots.push(out);
+      attempts++;
+      if (attempts === 1) throw new Error('Screenshot HTTP 500: 0x800706BE');
+      fs.writeFileSync(out, 'png');
+      return { ok: true };
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, true, JSON.stringify(record));
+    assert.equal(record.error, undefined);
+    assert.equal(harness.calls.shots.length, 2);
+    assert.equal(record.screenshotErrors.length, 1);
+    assert.equal(record.screenshotErrors[0].at, 1);
+    assert.match(record.screenshotErrors[0].error, /Screenshot HTTP 500: 0x800706BE/);
+    assert.equal(record.screenshots.length, 1);
+    assert.ok(fs.existsSync(record.screenshots[0]));
+    assert.deepEqual(harness.calls.sleeps, [1000, 1000, 1000, 5000]);
+    assert.equal(harness.calls.kill.length, 1);
+    assert.equal(harness.calls.pulls.length, 1);
+    assert.deepEqual(harness.calls.results.map(function (entry) { return entry.name; }), [
+      'scuwpp-gl-result.txt',
+      'scuwpp-gl-extensions.txt'
+    ]);
+    assert.equal(record.markers.length, 1);
+    assert.ok(record.steps.some(function (step) { return step.indexOf('Screenshot bei 1s fehlgeschlagen') >= 0; }));
+    assert.ok(record.steps.includes('Logs und Resultdateien gesichert'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Installations- und Startfehler bleiben fatal', async function () {
+  const scenarios = [
+    {
+      name: 'Installation',
+      error: 'Installation fehlgeschlagen',
+      arrange: function (harness) {
+        const install = harness.ctx.xboxApi.installAppx;
+        harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+          if (path.basename(files[0]) === 'GL.msix') throw new Error('Installation fehlgeschlagen');
+          return install(cfg, files);
+        };
+      }
+    },
+    {
+      name: 'Start',
+      error: 'Start fehlgeschlagen',
+      arrange: function (harness) {
+        harness.ctx.xboxApi.launchApp = async function () { throw new Error('Start fehlgeschlagen'); };
+      }
+    }
+  ];
+  for (const scenario of scenarios) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+    try {
+      const harness = makeHarness(tmp);
+      const job = makeJob(tmp);
+      scenario.arrange(harness);
+      const record = await probes.runProbe(harness.ctx, job.repo, job.probes[0]);
+      assert.equal(record.ok, false, scenario.name + ': ' + JSON.stringify(record));
+      assert.ok(record.error.includes(scenario.error), scenario.name + ': ' + record.error);
+      if (scenario.name === 'Installation') assert.equal(harness.calls.launch.length, 0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test('Log-Pull-, Ergebnisdatei- und Finalmarkerfehler bleiben fatal', async function () {
+  const scenarios = [
+    {
+      name: 'Log-Pull',
+      error: 'Log-Pull fehlgeschlagen',
+      arrange: function (harness) {
+        harness.ctx.xboxApi.pullLogs = async function () { throw new Error('Log-Pull fehlgeschlagen'); };
+      }
+    },
+    {
+      name: 'Ergebnisdatei',
+      error: 'Resultdateien fehlen: scuwpp-gl-extensions.txt',
+      arrange: function (harness) {
+        const readFileFull = harness.ctx.xboxApi.readFileFull;
+        harness.ctx.xboxApi.readFileFull = async function (cfg, folder, pfn, sub, name, local) {
+          if (name === 'scuwpp-gl-extensions.txt') throw new Error('Datei nicht lesbar');
+          return readFileFull(cfg, folder, pfn, sub, name, local);
+        };
+      }
+    },
+    {
+      name: 'Finalmarker',
+      error: 'Finaler Probe-Marker fehlt',
+      arrange: function (harness) {
+        const pullLogs = harness.ctx.xboxApi.pullLogs;
+        harness.ctx.xboxApi.pullLogs = async function (cfg, pfn, saveRoot) {
+          const pulled = await pullLogs(cfg, pfn, saveRoot);
+          const logFile = pulled.files.find(function (file) { return file.name === 'scuwpp.log'; });
+          fs.writeFileSync(logFile.local, 'Log ohne Finalmarker\n');
+          return pulled;
+        };
+      }
+    }
+  ];
+  for (const scenario of scenarios) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+    try {
+      const harness = makeHarness(tmp);
+      const job = makeJob(tmp);
+      scenario.arrange(harness);
+      const record = await probes.runProbe(harness.ctx, job.repo, job.probes[0]);
+      assert.equal(record.ok, false, scenario.name + ': ' + JSON.stringify(record));
+      assert.ok(record.error.includes(scenario.error), scenario.name + ': ' + record.error);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   }
 });
