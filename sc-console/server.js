@@ -364,6 +364,28 @@ const server = http.createServer(async function (req, res) {
       json(scuwppAutoloopApi.status());
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/scuwpp/probes/status') {
+      json(scuwppProbeAutoloopApi ? scuwppProbeAutoloopApi.status() : { error: 'SCUWPP-Probe-Autoloop nicht initialisiert' });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/scuwpp/probes/run') {
+      if (!scuwppProbeAutoloopApi) return json({ error: 'SCUWPP-Probe-Autoloop nicht initialisiert' }, 500);
+      const st = scuwppProbeAutoloopApi.status();
+      if (st.running) return json({ error: 'Es laeuft bereits eine SCUWPP-Probe-Runde' }, 409);
+      scuwppProbeAutoloopApi.runAndNotify('manuell').catch(function (e) { log('SCUWPP-Probe-Runde fehlgeschlagen: ' + ((e && e.message) || e)); });
+      json({ ok: true, message: 'SCUWPP-Probe-Runde gestartet', status: st });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/scuwpp/probes/settings') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      if (!scuwppProbeAutoloopApi) return json({ error: 'SCUWPP-Probe-Autoloop nicht initialisiert' }, 500);
+      if (data && data.enabled !== undefined) { scuwppProbeAutoloopApi.setEnabled(Boolean(data.enabled)); delete data.enabled; }
+      if (data && Object.keys(data).length) scuwppProbeAutoloopApi.setSettings(data);
+      json(scuwppProbeAutoloopApi.status());
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         tgTokenSet: Boolean(BOT_CFG.token),
@@ -408,6 +430,7 @@ const server = http.createServer(async function (req, res) {
 // ---------------- Autoloop (SC-Runde vollautomatisch) ----------------
 let autoloopApi = null;
 let scuwppAutoloopApi = null;
+let scuwppProbeAutoloopApi = null;
 const xboxLock = require('./xbox-lock')(log);
 function startAutoloop() {
   try {
@@ -436,10 +459,25 @@ function startScuwppAutoloop() {
     log('SCUWPP-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
+function startScuwppProbeAutoloop() {
+  try {
+    scuwppProbeAutoloopApi = require('./scuwpp-probe-autoloop')({
+      persistDir: path.dirname(CONFIG_PATH),
+      xboxApi: xboxApi,
+      xboxCfg: XBOX_CFG,
+      botCfg: BOT_CFG,
+      acquireXboxLock: xboxLock.acquire
+    });
+    log('SCUWPP-Spike-4-Autoloop initialisiert.');
+  } catch (err) {
+    log('SCUWPP-Spike-4-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
+  }
+}
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
 } else {
   startAutoloop();
+  startScuwppProbeAutoloop();
 }
 startScuwppAutoloop();
 
@@ -453,6 +491,7 @@ try {
       log('Einmal-Job beendet (pending.json -> done): Autoloop ohne Neustart aktiviert');
       startAutoloop();
     }
+    if (!scuwppProbeAutoloopApi) startScuwppProbeAutoloop();
   }).catch(function (e) { log('Einmal-Job fehlgeschlagen: ' + ((e && e.message) || e)); });
 } catch (err) {
   log('Einmal-Job-Runner nicht verfuegbar: ' + ((err && err.message) || err));
