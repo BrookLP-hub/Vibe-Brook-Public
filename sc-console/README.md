@@ -51,32 +51,44 @@ stabil und familietauglich bleiben soll.
 - Nach drei aufeinanderfolgenden Fehlversuchen stoppt er automatisch.
 - Status: `GET /api/scuwpp/status`; manueller Lauf: `POST /api/scuwpp/run`;
   Einstellungen: `POST /api/scuwpp/settings`.
-- Die Initialisierung läuft unabhängig vom Tiramisu-Autoloop und von alten
-  Einmaljobs. Die beiden Loops sperren sich gegenseitig, damit nie zwei Runden
-  gleichzeitig dieselbe Xbox steuern. Der SCUWPP-Loop ist standardmäßig
-  aktiviert und kann über die API deaktiviert werden.
+- Die Initialisierung läuft unabhängig von alten Einmaljobs. Alle Loops verwenden
+  denselben FIFO-Xbox-Lock, damit nie zwei Runden gleichzeitig dieselbe Xbox
+  steuern. Der SCUWPP-Loop ist standardmäßig aktiviert und kann über die API
+  deaktiviert werden.
 
-## SCUWPP-Einmalproben
+## SCUWPP-Spike-4-Autoloop
 
-- Der Jobmodus `scuwpp-release-probes` in `jobs/pending.json` führt mehrere
-  explizite SCUWPP-Release-Tags nacheinander aus. Downloads werden gegen die
-  im Auftrag gepinnten SHA-256-Werte geprüft; der vorhandene FIFO-Xbox-Lock
-  wird für die gesamte Folge gehalten.
-- Der erste Auftrag installierte `spike4-b87a6b5` und `spike5-ab4e307`; der
-  aktuelle Retry enthält nur noch Spike 4 und schließt keine Apps. Bei
-  `0x80073D02` wird das Framework als bereits in Benutzung protokolliert und
-  sein Redeploy übersprungen. Die Registrierung des GL-Hauptpakets entscheidet
-  anschließend über die Installation. Screenshots sind nach 20 und 60 Sekunden
-  vorgesehen; Spike 5 lief 30 Sekunden. Andere Framework-Fehler enthalten die
-  volle Microsoft-Meldung und die laufenden Apps.
-- Ergebnisse liegen in `jobs/result.json`, die Logs und Screenshots unter
-  `/storage/emulated/0/XboxLogs`. Ein erfolgreich abgeschlossener Job wird in
-  `scuwpp-probes-completed.json` im persistenten Verzeichnis vermerkt und bei
-  einem späteren Redeploy nicht erneut installiert.
-- `ok=true` bedeutet hier nur, dass Installation, Start und Log-Pull
-  automatisiert abgeschlossen wurden. GL-Fehler, WASAPI-Backend, sichtbare
-  Ausgabe und tatsächlich hörbarer Ton werden separat aus Markern, Logs und
+- Beobachtet nicht-draft Releases `spike4-<sha>` in `BrookLP-hub/SCUWPP` und
+  wählt das jüngste Release unabhängig von der GitHub-API-Reihenfolge. Nach dem
+  Start läuft die erste Prüfung nach 30 Sekunden, danach standardmäßig alle
+  fünf Minuten. Für neue Releases ist kein manuell gepinntes
+  `jobs/pending.json` nötig.
+- Die GitHub-Asset-Angabe `digest: sha256:...` ist Pflicht für VCLibs, MSIX und
+  Zertifikat. Der vorhandene Probe-Runner hasht jeden Download zusätzlich und
+  bricht bei einer Abweichung vor der Installation ab.
+- Installation, D02-Framework-Skip, Hauptpaket-Prüfung, Start, Screenshots nach
+  20/60 Sekunden und Log-Pull werden aus `jobs/scuwpp-probes.js` wiederverwendet.
+  Nach 90 Sekunden werden `scuwpp.log`, `scuwpp-gl-result.txt` und
+  `scuwpp-gl-extensions.txt` unter `/storage/emulated/0/XboxLogs` gesichert.
+  Nur die jeweilige Ziel-App darf beendet werden.
+- Der FIFO-Xbox-Lock wird für die gesamte Runde gehalten und in allen Fehlerpfaden
+  freigegeben. Ein erfolgreicher Tag wird in `scuwpp-probe-autoloop.json`
+  gespeichert und automatisch nicht erneut deployed. Ein fehlender Finalmarker
+  zählt als Fehler; nach drei Fehlversuchen stoppt die Loop.
+- Ein erfolgreicher bestehender Einmaljob wird über
+  `scuwpp-probes-completed.json` als completed übernommen. Dadurch dient der
+  aktuell vorbereitete Job nur der Migration und installiert nicht doppelt.
+- Status: `GET /api/scuwpp/probes/status`; manueller Lauf:
+  `POST /api/scuwpp/probes/run`; Einstellungen:
+  `POST /api/scuwpp/probes/settings`.
+- `ok=true` bedeutet nur, dass Installation, Start und Log-Pull automatisiert
+  abgeschlossen wurden. Sichtbare Ausgabe, bewusste Controller-Reaktion und
+  tatsächliche Spielfähigkeit werden separat aus Logs, Screenshots und
   menschlicher Beobachtung bewertet.
+
+Der allgemeine Einmaljobmodus `scuwpp-release-probes` bleibt für die Migration
+und explizite Sonderfälle erhalten; neue reguläre Spike-4-Builds laufen über
+die Autoloop.
 
 ## Setup (Homedroid-Dashboard)
 

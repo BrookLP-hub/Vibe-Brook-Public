@@ -1,0 +1,319 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const probes = require('./jobs/scuwpp-probes');
+
+const PROFILE = {
+  familyPrefix: 'BrookLP-hub.SCUWPPGLProbe',
+  msixAsset: 'SCUWPPGLProbe.msix',
+  certAsset: 'SCUWPP-dev.cer',
+  markerPrefix: '=== SCUWPP Spike 4 GL end:',
+  resultFiles: ['scuwpp-gl-result.txt', 'scuwpp-gl-extensions.txt']
+};
+
+function log(msg) { console.log(new Date().toISOString(), '[scuwpp-probe-autoloop]', msg); }
+
+function shaFromTag(tag) {
+  const match = /^spike[0-9]+-([0-9a-f]{7,})$/i.exec(String(tag || ''));
+  return match ? match[1].toLowerCase() : '';
+}
+
+function selectLatestRelease(releases, tagPrefix) {
+  let best = null;
+  for (const release of releases || []) {
+    if (!release || release.draft) continue;
+    const tag = String(release.tag_name || '');
+    if (tag.indexOf(String(tagPrefix || '')) !== 0 || !shaFromTag(tag)) continue;
+    const publishedAt = release.published_at || release.created_at || '';
+    const parsed = Date.parse(publishedAt);
+    const publishedMs = Number.isFinite(parsed) ? parsed : 0;
+    if (!best || publishedMs > best.publishedMs || (publishedMs === best.publishedMs && tag > best.release.tag_name)) {
+      best = { release: release, publishedMs: publishedMs };
+    }
+  }
+  return best ? best.release : null;
+}
+
+function findAsset(release, name) {
+  const asset = ((release && release.assets) || []).find(function (item) {
+    return item && item.name === name;
+  });
+  if (!asset) throw new Error('Release-Asset fehlt: ' + name);
+  return asset;
+}
+
+function assetDigest(asset) {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(String((asset && asset.digest) || ''));
+  if (!match) throw new Error('SHA-256-Digest fehlt oder ist ungueltig: ' + String((asset && asset.name) || 'unbekannt'));
+  return match[1].toLowerCase();
+}
+
+function verifiedAsset(release, name) {
+  const asset = findAsset(release, name);
+  return { asset: name, expectedSha256: assetDigest(asset) };
+}
+
+function frameworkFromRelease(release) {
+  const candidates = ((release && release.assets) || []).map(function (asset) {
+    const match = /^Microsoft\.VCLibs\.140\.00_(\d+\.\d+\.\d+\.\d+)_x64__8wekyb3d8bbwe\.appx$/.exec(String((asset && asset.name) || ''));
+    return match ? { asset: asset, version: match[1] } : null;
+  }).filter(Boolean).sort(function (a, b) {
+    return probes.compareVersions(b.version, a.version);
+  });
+  if (!candidates.length) throw new Error('Microsoft-VCLibs-Release-Asset fehlt');
+  const selected = candidates[0];
+  return {
+    asset: selected.asset.name,
+    familyPrefix: 'Microsoft.VCLibs.140.00',
+    minVersion: selected.version,
+    expectedSha256: assetDigest(selected.asset)
+  };
+}
+
+function probeFromRelease(release, state) {
+  const settings = state || {};
+  return {
+    tag: String((release && release.tag_name) || ''),
+    familyPrefix: PROFILE.familyPrefix,
+    runSeconds: Number(settings.runSeconds || 90),
+    screenshotsAtSeconds: settings.screenshotsAtSeconds || [20, 60],
+    markerPrefix: PROFILE.markerPrefix,
+    resultFiles: PROFILE.resultFiles.slice(),
+    saveRoot: settings.saveRoot || '/storage/emulated/0/XboxLogs',
+    framework: frameworkFromRelease(release),
+    msix: verifiedAsset(release, PROFILE.msixAsset),
+    cert: verifiedAsset(release, PROFILE.certAsset)
+  };
+}
+
+function nextPollDelay(state, result) {
+  if (result && result.skipped && result.busy) return 15000;
+  return Math.max(1, Number(state && state.pollMinutes) || 5) * 60000;
+}
+
+function completedOneShot(persistDir, tag) {
+  try {
+    const completed = JSON.parse(fs.readFileSync(path.join(persistDir, 'scuwpp-probes-completed.json'), 'utf8'));
+    return (completed.probes || []).some(function (probe) { return probe && probe.tag === tag && probe.ok === true; });
+  } catch (e) {
+    return false;
+  }
+}
+
+async function latestRelease(repo, tagPrefix) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) throw new Error('Ungueltiges Repo: ' + repo);
+  const response = await fetch('https://api.github.com/repos/' + String(repo).split('/').map(encodeURIComponent).join('/') + '/releases?per_page=30', {
+    headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'sc-console-scuwpp-probe-autoloop' }
+  });
+  if (!response.ok) throw new Error('GitHub-Releases HTTP ' + response.status);
+  const selected = selectLatestRelease(await response.json(), tagPrefix);
+  if (selected) log('Release ausgewaehlt: ' + selected.tag_name);
+  return selected;
+}
+
+module.exports = function createScuwppProbeAutoloop(ctx) {
+  const persistDir = ctx.persistDir || __dirname;
+  const statePath = path.join(persistDir, 'scuwpp-probe-autoloop.json');
+  const latestReleaseFn = ctx.latestRelease || latestRelease;
+  const runProbeFn = ctx.runProbe || probes.runProbe;
+  const defaults = {
+    enabled: true,
+    repo: 'BrookLP-hub/SCUWPP',
+    tagPrefix: 'spike4-',
+    runSeconds: 90,
+    screenshotsAtSeconds: [20, 60],
+    pollMinutes: 5,
+    saveRoot: '/storage/emulated/0/XboxLogs',
+    completedTag: '',
+    maxRetries: 3,
+    retries: 0
+  };
+
+  function readState() {
+    try { return Object.assign({}, defaults, JSON.parse(fs.readFileSync(statePath, 'utf8'))); }
+    catch (e) { return Object.assign({}, defaults); }
+  }
+
+  function writeState(state) {
+    try {
+      fs.mkdirSync(persistDir, { recursive: true });
+      fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+    } catch (e) {
+      log('Status schreiben fehlgeschlagen: ' + String((e && e.message) || e));
+    }
+  }
+
+  function notify(text) {
+    const cfg = ctx.botCfg || {};
+    if (!cfg.token || !cfg.chatId) {
+      log('(kein Telegram) ' + text.replace(/\n/g, ' | '));
+      return Promise.resolve();
+    }
+    return fetch('https://api.telegram.org/bot' + cfg.token + '/sendMessage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: cfg.chatId, text: text })
+    }).then(function () {
+      log('Telegram-Kurzfassung gesendet.');
+    }).catch(function (error) {
+      log('Telegram fehlgeschlagen: ' + String((error && error.message) || error));
+    });
+  }
+
+  let running = false;
+  let pollTimer = null;
+
+  async function runRound(reason) {
+    if (running) return { ok: false, error: 'Es laeuft bereits eine Probe-Runde' };
+    if (!ctx.acquireXboxLock && ctx.isXboxBusy && ctx.isXboxBusy()) {
+      return { ok: true, skipped: true, busy: true, lines: ['Xbox wird von einem anderen Autoloop verwendet.'] };
+    }
+    running = true;
+    let releaseXbox = null;
+    let activeTag = '';
+    const state = readState();
+    const lines = ['SCUWPP-Probe-Runde ' + String(reason || 'auto') + ':'];
+    try {
+      if (ctx.acquireXboxLock) releaseXbox = await ctx.acquireXboxLock('scuwpp-probes-auto');
+      if (!state.enabled) throw new Error('SCUWPP-Probe-Autoloop ist deaktiviert');
+      const release = await latestReleaseFn(state.repo, state.tagPrefix);
+      if (!release) throw new Error('Kein ' + state.tagPrefix + 'Release gefunden');
+      const tag = String(release.tag_name || '');
+      activeTag = tag;
+      lines.push('Release: ' + tag);
+      if (state.completedTag !== tag && completedOneShot(persistDir, tag)) {
+        state.completedTag = tag;
+        state.retries = 0;
+        writeState(state);
+      }
+      if (state.completedTag === tag && reason !== 'manuell') {
+        const message = tag + ' bereits abgeschlossen - kein Redeploy.';
+        log(message);
+        lines.push(message);
+        return { ok: true, skipped: true, tag: tag, lines: lines };
+      }
+      const probe = probeFromRelease(release, state);
+      const record = await runProbeFn(ctx, state.repo, probe);
+      state.lastRun = {
+        at: new Date().toISOString(),
+        tag: tag,
+        ok: Boolean(record.ok),
+        error: record.error || '',
+        logDir: record.logDir || '',
+        markers: record.markers || [],
+        screenshots: record.screenshots || [],
+        steps: record.steps || [],
+        resultFiles: record.resultFiles || {},
+        msixSha256: record.msixSha256 || '',
+        certSha256: record.certSha256 || ''
+      };
+      if (record.ok) {
+        state.completedTag = tag;
+        state.retries = 0;
+      } else {
+        state.retries = (state.retries || 0) + 1;
+      }
+      lines.push.apply(lines, record.steps || []);
+      lines.push.apply(lines, record.markers || []);
+      if (record.logDir) lines.push('Logs: ' + record.logDir);
+      if (!record.ok) {
+        lines.push('FEHLER: ' + String(record.error || 'unbekannt'));
+        if (state.retries >= Number(state.maxRetries || 3)) {
+          state.enabled = false;
+          lines.push('Autostop nach ' + state.retries + ' Fehlversuchen.');
+        }
+      }
+      writeState(state);
+      return { ok: Boolean(record.ok), tag: tag, record: record, lines: lines, summary: lines.join('\n') };
+    } catch (error) {
+      const message = String((error && error.message) || error);
+      state.retries = (state.retries || 0) + 1;
+      state.lastRun = { at: new Date().toISOString(), tag: activeTag, ok: false, error: message };
+      lines.push('FEHLER: ' + message);
+      if (state.retries >= Number(state.maxRetries || 3)) {
+        state.enabled = false;
+        lines.push('Autostop nach ' + state.retries + ' Fehlversuchen.');
+      }
+      writeState(state);
+      return { ok: false, error: message, lines: lines, summary: lines.join('\n') };
+    } finally {
+      if (releaseXbox) releaseXbox();
+      running = false;
+    }
+  }
+
+  async function notifyRound(reason, result) {
+    const text = (result && result.summary) || (result && result.lines ? result.lines.join('\n') : '') || String((result && result.error) || 'unbekannt');
+    await notify(text);
+  }
+
+  function schedulePoll(delayMs) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(async function () {
+      const state = readState();
+      let result = null;
+      if (state.enabled && !running) {
+        result = await runRound('auto');
+        if (!result.skipped) await notifyRound('auto', result);
+      }
+      schedulePoll(nextPollDelay(readState(), result));
+    }, Math.max(0, Number(delayMs) || 0));
+    if (pollTimer.unref) pollTimer.unref();
+  }
+
+  const api = {
+    runRound: runRound,
+    runAndNotify: async function (reason) {
+      const result = await runRound(reason || 'manuell');
+      await notifyRound(reason || 'manuell', result);
+      return result;
+    },
+    status: function () {
+      const state = readState();
+      return {
+        enabled: state.enabled,
+        repo: state.repo,
+        tagPrefix: state.tagPrefix,
+        runSeconds: state.runSeconds,
+        screenshotsAtSeconds: state.screenshotsAtSeconds,
+        pollMinutes: state.pollMinutes,
+        completedTag: state.completedTag,
+        running: running,
+        retries: state.retries || 0,
+        lastRun: state.lastRun || null
+      };
+    },
+    setEnabled: function (enabled) {
+      const state = readState();
+      state.enabled = Boolean(enabled);
+      if (state.enabled) state.retries = 0;
+      writeState(state);
+      schedulePoll(state.enabled ? 1000 : 30000);
+      return this.status();
+    },
+    setSettings: function (patch) {
+      const state = readState();
+      for (const key of ['repo', 'tagPrefix', 'runSeconds', 'pollMinutes', 'saveRoot', 'screenshotsAtSeconds']) {
+        if (patch && patch[key] !== undefined) state[key] = patch[key];
+      }
+      writeState(state);
+      schedulePoll(1000);
+      return this.status();
+    },
+    stop: function () {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  };
+  schedulePoll(ctx.initialPollDelayMs === undefined ? 30000 : ctx.initialPollDelayMs);
+  return api;
+};
+
+module.exports.PROFILE = PROFILE;
+module.exports.shaFromTag = shaFromTag;
+module.exports.selectLatestRelease = selectLatestRelease;
+module.exports.assetDigest = assetDigest;
+module.exports.probeFromRelease = probeFromRelease;
+module.exports.latestRelease = latestRelease;
+module.exports.nextPollDelay = nextPollDelay;

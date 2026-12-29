@@ -1,11 +1,11 @@
 {
-  "id": "scuwpp-spike4-b87a6b5-retry4",
+  "id": "scuwpp-spike4-93434dc-frame-stages",
   "mode": "scuwpp-release-probes",
-  "name": "SCUWPP Spike 4 GL mit D02-Framework-Skip",
+  "name": "SCUWPP Spike 4 GL Frame-Stage-Diagnose",
   "repo": "BrookLP-hub/SCUWPP",
   "probes": [
     {
-      "tag": "spike4-b87a6b5",
+      "tag": "spike4-93434dc",
       "familyPrefix": "BrookLP-hub.SCUWPPGLProbe",
       "runSeconds": 90,
       "screenshotsAtSeconds": [
@@ -25,7 +25,7 @@
       },
       "msix": {
         "asset": "SCUWPPGLProbe.msix",
-        "expectedSha256": "a7a3b613911d234513d129aa48bc113c287fc99852cae891f7c71c9a307ad771"
+        "expectedSha256": "7e9a78b75e50ca64a79f81a185b7f191b9ba1c0f00e0b77202767faada53fdec"
       },
       "cert": {
         "asset": "SCUWPP-dev.cer",
