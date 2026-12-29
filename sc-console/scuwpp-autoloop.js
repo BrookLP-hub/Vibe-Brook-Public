@@ -263,7 +263,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       }
 
       if (pulled && pulled.dir) {
-        for (const resultName of ['spike1-result.txt', 'scuwpp-engine-result.txt']) {
+        for (const resultName of ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-native-result.txt']) {
           try {
             const resultLocal = path.join(pulled.dir, resultName);
             await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, '', resultName, resultLocal);
@@ -279,6 +279,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       let wxResult = '';
       let jvmResult = '';
       let engineResult = '';
+      let nativeResult = '';
       const scuwppLog = pulled && pulled.files && pulled.files.find(function (f) { return f.ok && /scuwpp\.log/i.test(f.name); });
       if (scuwppLog && scuwppLog.local) {
         try {
@@ -296,11 +297,16 @@ module.exports = function createScuwppAutoloop(ctx) {
             engineResult = 'Engine: ' + spike2[3];
             lines.push('Spike 2: jit=' + spike2[2] + ' engine=' + spike2[3]);
           }
+          const spike3 = /=== SCUWPP Spike 3 end: d3d=(PASS|FAIL|NOT_TESTED) input=(PASS|FAIL|CONNECTED|NOT_TESTED) gamepads=(\d+) frames=(\d+)/.exec(t);
+          if (spike3) {
+            nativeResult = 'Native: d3d=' + spike3[1] + ' input=' + spike3[2] + ' gamepads=' + spike3[3] + ' frames=' + spike3[4];
+            lines.push(nativeResult);
+          }
         } catch (e) { /* Analyse optional */ }
       }
 
       state.completedSha = rel.sha;
-      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true, engine: engineResult || 'UNKNOWN' };
+      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true, engine: engineResult || 'UNKNOWN', native: nativeResult || 'UNKNOWN' };
       writeState(state);
 
       const elapsed = Math.round((Date.now() - t0) / 1000);

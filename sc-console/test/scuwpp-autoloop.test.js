@@ -229,12 +229,12 @@ test('Besetzte Xbox wird nach 15 Sekunden erneut geprueft', () => {
   assert.strictEqual(mod.nextPollDelay({}, null), 300000);
 });
 
-test('Spike-2-Lauf zieht Engine-Result und meldet JIT/Engine getrennt', async () => {
+test('Spike-2/3-Lauf zieht Resultdateien und meldet Engine/native getrennt', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
   const logDir = path.join(tmpDir, 'logs');
   fs.mkdirSync(logDir);
   const logFile = path.join(logDir, 'scuwpp.log');
-  fs.writeFileSync(logFile, '[wx] probe result: PASS\n=== SCUWPP Spike 1 end: wx=PASS java=PASS ===\n=== SCUWPP Spike 2 end: wx=PASS jit=PASS engine=PASS (headless; no rendering/audio/input claim) ===\n');
+  fs.writeFileSync(logFile, '[wx] probe result: PASS\n=== SCUWPP Spike 1 end: wx=PASS java=PASS ===\n=== SCUWPP Spike 2 end: wx=PASS jit=PASS engine=PASS (headless; no rendering/audio/input claim) ===\n=== SCUWPP Spike 3 end: d3d=PASS input=CONNECTED gamepads=1 frames=60 (native probe; not engine rendering) ===\n');
   fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: 'e09f136', completedSha: '', runSeconds: 1 }));
   const family = 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba';
   const app = { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.30.0_x64__khq91b3d51dba', familyName: family, rid: 'App' };
@@ -262,11 +262,14 @@ test('Spike-2-Lauf zieht Engine-Result und meldet JIT/Engine getrennt', async ()
   try {
     const res = await api.runRound('auto');
     assert.strictEqual(res.ok, true);
-    assert.deepStrictEqual(resultNames, ['spike1-result.txt', 'scuwpp-engine-result.txt']);
+    assert.deepStrictEqual(resultNames, ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-native-result.txt']);
     assert.match(res.summary, /Spike 2: jit=PASS engine=PASS/);
     assert.match(res.summary, /Engine: PASS/);
+    assert.match(res.summary, /Native: d3d=PASS input=CONNECTED gamepads=1 frames=60/);
     assert.strictEqual(api.status().lastRun.engine, 'Engine: PASS');
+    assert.strictEqual(api.status().lastRun.native, 'Native: d3d=PASS input=CONNECTED gamepads=1 frames=60');
     assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-engine-result.txt' && file.ok));
+    assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-native-result.txt' && file.ok));
   } finally {
     api.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
