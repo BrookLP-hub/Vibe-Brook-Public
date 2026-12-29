@@ -236,6 +236,8 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         logDir: record.logDir || '',
         markers: record.markers || [],
         terminalFailure: record.terminalFailure || null,
+        terminalSuccess: record.terminalSuccess || null,
+        probeMode: record.probeMode || 'render',
         screenshots: record.screenshots || [],
         steps: record.steps || [],
         resultFiles: record.resultFiles || {},
