@@ -41,6 +41,8 @@ module.exports = function (ctx) {
     try {
       if (job.mode === 'scuwpp-release-probes') {
         Object.assign(out, await require('./scuwpp-probes').run(ctx, job, out));
+      } else if (job.mode === 'scuwpp-runtime-provision') {
+        Object.assign(out, await require('./scuwpp-runtime-provision').run(ctx, job, out));
       } else if (job.mode === 'sc-release-raw-boot') {
         Object.assign(out, await require('./release-raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out, ctx.releaseRawBootDeps));
       } else if (job.mode === 'sc-raw-boot') {

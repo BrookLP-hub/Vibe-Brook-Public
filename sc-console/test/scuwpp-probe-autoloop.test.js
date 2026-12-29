@@ -62,6 +62,7 @@ test('Probe-Konfiguration übernimmt Framework-Version und geprüfte Asset-Diges
   assert.equal(probe.cert.expectedSha256, sha('cert-spike4-93434dc'));
   assert.deepEqual(probe.resultFiles, ['scuwpp-gl-result.txt', 'scuwpp-gl-extensions.txt']);
   assert.deepEqual(probe.screenshotsAtSeconds, [20, 60]);
+  assert.equal(probe.failurePollSeconds, 2);
 });
 
 test('Fehlender Digest blockiert die Probe-Konfiguration', function () {
@@ -103,6 +104,7 @@ test('Autoloop deployed ein Release einmal und überspringt den Completed-Tag', 
     const first = await api.runRound('auto');
     assert.equal(first.ok, true, JSON.stringify(first));
     assert.equal(api.status().completedTag, 'spike4-93434dc');
+    assert.equal(api.status().pollMinutes, 1);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].repo, 'BrookLP-hub/SCUWPP');
     assert.equal(calls[0].probe.msix.expectedSha256, sha('msix-spike4-93434dc'));
@@ -301,4 +303,5 @@ test('Besetzte Xbox wird nach 15 Sekunden erneut geprüft', function () {
   assert.equal(mod.nextPollDelay({ pollMinutes: 5 }, { skipped: true, busy: true }), 15000);
   assert.equal(mod.nextPollDelay({ pollMinutes: 5 }, { skipped: true }), 300000);
   assert.equal(mod.nextPollDelay({ pollMinutes: 1 }, null), 60000);
+  assert.equal(mod.nextPollDelay({}, null), 60000);
 });

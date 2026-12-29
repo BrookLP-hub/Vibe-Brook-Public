@@ -1,0 +1,9 @@
+{
+  "id": "scuwpp-runtime-f69e899-01",
+  "name": "SCUWPP GL Probe runtime provisioning f69e899",
+  "mode": "scuwpp-runtime-provision",
+  "familyPrefix": "BrookLP-hub.SCUWPPGLProbe",
+  "pollMinutes": 1,
+  "resetProbeRetries": true,
+  "listPaths": ["", "isos", "gfx", "gfx/fonts", "gfx/shaders"]
+}

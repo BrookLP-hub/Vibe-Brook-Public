@@ -79,6 +79,7 @@ function probeFromRelease(release, state) {
     familyPrefix: PROFILE.familyPrefix,
     runSeconds: Number(settings.runSeconds || 90),
     screenshotsAtSeconds: settings.screenshotsAtSeconds || [20, 60],
+    failurePollSeconds: 2,
     markerPrefix: PROFILE.markerPrefix,
     resultFiles: PROFILE.resultFiles.slice(),
     saveRoot: settings.saveRoot || '/storage/emulated/0/XboxLogs',
@@ -90,7 +91,7 @@ function probeFromRelease(release, state) {
 
 function nextPollDelay(state, result) {
   if (result && result.skipped && result.busy) return 15000;
-  return Math.max(1, Number(state && state.pollMinutes) || 5) * 60000;
+  return Math.max(1, Number(state && state.pollMinutes) || 1) * 60000;
 }
 
 function completedOneShot(persistDir, tag) {
@@ -124,7 +125,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     tagPrefix: 'spike4-',
     runSeconds: 90,
     screenshotsAtSeconds: [20, 60],
-    pollMinutes: 5,
+    pollMinutes: 1,
     saveRoot: '/storage/emulated/0/XboxLogs',
     completedTag: '',
     lastFailedTag: '',
@@ -234,6 +235,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         error: record.error || '',
         logDir: record.logDir || '',
         markers: record.markers || [],
+        terminalFailure: record.terminalFailure || null,
         screenshots: record.screenshots || [],
         steps: record.steps || [],
         resultFiles: record.resultFiles || {},
