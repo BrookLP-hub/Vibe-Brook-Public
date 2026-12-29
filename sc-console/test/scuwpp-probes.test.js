@@ -454,6 +454,16 @@ test('Log-Pull-, Ergebnisdatei- und Finalmarkerfehler bleiben fatal', async func
 test('Terminalmarker unterscheiden echte Java-Fehler von nichtfatalen Diagnosen', function () {
   assert.equal(probes.findTerminalFailure('SCUWPP-RENDER-READBACK-FAIL pixel\nSCUWPP-RENDER-START\n'), '');
   assert.match(probes.findTerminalFailure('SCUWPP-SDL-HOST-FAIL JNI_CreateJavaVM rc=1\n'), /JNI_CreateJavaVM rc=1/);
+  assert.match(probes.findTerminalFailure('SCUWPP-BOOT-FAIL java.lang.IllegalStateException\n'), /IllegalStateException/);
+  assert.match(probes.findTerminalSuccess('SCUWPP-BOOT-PASS discs=4 frames=500 titleFrames=120\n'), /titleFrames=120/);
+});
+
+test('Boot-Zeitplan erweitert nur den Boot-Modus und behaelt Render-Zeitplaene', function () {
+  const probe = { runSeconds: 90, screenshotsAtSeconds: [20, 60] };
+  assert.deepEqual(probes.probeTiming(probe, 'render'), { mode: 'render', runSeconds: 90, shots: [20, 60] });
+  assert.deepEqual(probes.probeTiming(probe, 'boot'), { mode: 'boot', runSeconds: 900, shots: [20, 60, 180, 600, 840] });
+  assert.throws(function () { probes.probeTiming({ runSeconds: 301, screenshotsAtSeconds: [20] }, 'render'); }, /runSeconds ungueltig/);
+  assert.throws(function () { probes.probeTiming({ runSeconds: 905, screenshotsAtSeconds: [20] }, 'boot'); }, /runSeconds ungueltig/);
 });
 
 test('terminaler Java-Fehler bricht den Lauf sofort ab und bleibt die Fehlerursache', async function () {
@@ -479,6 +489,43 @@ test('terminaler Java-Fehler bricht den Lauf sofort ab und bleibt die Fehlerursa
     assert.equal(harness.calls.pulls.length, 1);
     assert.deepEqual(harness.calls.deletes.map(function (entry) { return entry.name; }), ['scuwpp-gl-result.txt', 'scuwpp-gl-extensions.txt']);
     assert.equal(record.logError, undefined);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Boot-Pass screenshotet sofort und akzeptiert den fehlenden nativen Endmarker', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    probe.runSeconds = 90;
+    probe.screenshotsAtSeconds = [20, 60];
+    probe.failurePollSeconds = 2;
+    harness.ctx.xboxApi.readFile = async function (cfg, folder, pfn, sub, name) {
+      if (name === 'scuwpp-probe-mode.txt') return { content: 'boot\n' };
+      return { content: 'SCUWPP-BOOT-STAGE title-ready\nSCUWPP-BOOT-PASS discs=4 frames=500 titleFrames=120\n' };
+    };
+    const pullLogs = harness.ctx.xboxApi.pullLogs;
+    harness.ctx.xboxApi.pullLogs = async function (cfg, pfn, saveRoot) {
+      const pulled = await pullLogs(cfg, pfn, saveRoot);
+      const logFile = pulled.files.find(function (file) { return file.name === 'scuwpp.log'; });
+      fs.writeFileSync(logFile.local, 'Boot-Log ohne nativen Endmarker\n');
+      return pulled;
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, true, JSON.stringify(record));
+    assert.equal(record.probeMode, 'boot');
+    assert.equal(record.terminalSuccess.success, true);
+    assert.match(record.markers[0], /SCUWPP-BOOT-PASS/);
+    assert.equal(record.screenshots.length, 1);
+    assert.equal(record.screenshotErrors.length, 0);
+    assert.equal(harness.calls.pulls.length, 1);
+    assert.equal(harness.calls.kill.length, 1);
+    assert.match(harness.calls.kill[0], /SCUWPPGLProbe/);
+    assert.deepEqual(harness.calls.sleeps, [2000, 5000]);
+    assert.equal(record.error, undefined);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

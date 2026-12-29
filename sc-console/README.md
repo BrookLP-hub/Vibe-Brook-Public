@@ -84,10 +84,19 @@ stabil und familietauglich bleiben soll.
   Ergebnisdateien werden sofort gezogen und die tatsächliche Java-Ursache
   bleibt im Status erhalten. Nichtfatale Diagnosen wie
   `SCUWPP-RENDER-READBACK-FAIL` lösen diesen Frühabbruch nicht aus.
+- Steht in `LocalState\scuwpp-probe-mode.txt` der Modus `boot`, gilt stattdessen
+  eine äußere Grenze von 900 Sekunden mit Screenshots bei 20/60/180/600/840
+  Sekunden. `SCUWPP-BOOT-FAIL` bricht sofort ab. Bei `SCUWPP-BOOT-PASS` wird
+  sofort ein Screenshot erzeugt, nur die Ziel-App beendet und der Log-Pull
+  gestartet; für diesen bereits gemessenen Boot-Pass ist der native Endmarker
+  nicht erforderlich. Der Titel bleibt bis zu diesem Eingriff sichtbar. Alle
+  anderen Modi behalten 90 Sekunden, 300 Sekunden als Maximum und ihre
+  bisherigen Screenshot-Termine.
 - Der FIFO-Xbox-Lock wird für die gesamte Runde gehalten und in allen Fehlerpfaden
   freigegeben. Ein erfolgreicher Tag wird in `scuwpp-probe-autoloop.json`
   gespeichert und automatisch nicht erneut deployed. Ein fehlender Finalmarker
-  zählt als Fehler. Nach drei Fehlversuchen pausiert nur dieser Tag über
+  zählt als Fehler, außer nach einem separat gepolten `SCUWPP-BOOT-PASS`.
+  Nach drei Fehlversuchen pausiert nur dieser Tag über
   `lastFailedTag + retries`; ein neuer Tag setzt den Zähler auf 0 und startet
   automatisch. Manuelles Deaktivieren über die API bleibt davon unberührt.
 - Ein erfolgreicher älterer Einmaljob wird über
