@@ -216,3 +216,54 @@ test('Hash-Fehler blockiert die Installation und gibt den Lock frei', async func
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Framework-Fehler meldet volle Microsoft-Diagnose und laufende Apps', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    job.id = 'test-framework-diagnostic';
+    job.probes = [job.probes[0]];
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      harness.calls.install.push(files.map(function (file) { return path.basename(file); }));
+      return { ok: false, message: '0x80073D02: Unable to install because the following apps need to be closed Microsoft.DesktopAppInstaller_1.0.32912.0_x64__8wekyb3d8bbwe' };
+    };
+    harness.ctx.xboxApi.runningApps = async function () {
+      return { apps: [{ name: 'Desktop App Installer', id: 'Microsoft.DesktopAppInstaller_1.0.32912.0_x64__8wekyb3d8bbwe' }] };
+    };
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Microsoft\.DesktopAppInstaller_1\.0\.32912\.0/);
+    assert.match(result.error, /Laufende Apps: Microsoft\.DesktopAppInstaller/);
+    assert.equal(result.probes[0].runningApps.length, 1);
+    assert.equal(harness.calls.launch.length, 0);
+    assert.equal(harness.releases(), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('trotz Fehlermeldung vorhandenes Framework wird akzeptiert', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    job.id = 'test-framework-postcheck';
+    job.probes = [job.probes[0]];
+    const install = harness.ctx.xboxApi.installAppx;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      if (path.basename(files[0]) === 'Microsoft.VCLibs.appx') {
+        harness.calls.install.push(['Microsoft.VCLibs.appx']);
+        harness.addApp('Microsoft.VCLibs.140.00', '14.0.33519.0');
+        return { ok: false, message: 'Framework ist bereits vorhanden' };
+      }
+      return install(cfg, files);
+    };
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.probes[0].framework.skipped, true);
+    assert.equal(harness.calls.launch.length, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

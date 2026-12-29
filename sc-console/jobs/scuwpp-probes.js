@@ -162,9 +162,30 @@ async function runProbe(ctx, repo, probe) {
         const frameworkPath = path.join(tmp, framework.asset);
         const sha = await downloadVerified(releaseUrl(repo, probe.tag, framework.asset), frameworkPath, framework.expectedSha256, download);
         const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [frameworkPath]);
-        if (!inst || inst.ok !== true) throw new Error('Framework-Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt'));
-        record.framework = { ok: true, sha256: sha, install: inst };
-        record.steps.push('Framework installiert');
+        if (inst && inst.ok === true) {
+          record.framework = { ok: true, sha256: sha, install: inst };
+          record.steps.push('Framework installiert');
+        } else {
+          let currentApps = [];
+          try { currentApps = await listApps(ctx); } catch (e) {}
+          const current = selectPackage(currentApps, framework.familyPrefix);
+          if (current && compareVersions(packageVersion(current), framework.minVersion) >= 0) {
+            record.framework = { skipped: true, pfn: current.fullName, version: packageVersion(current), install: inst };
+            record.steps.push('Framework trotz Installationsmeldung vorhanden');
+          } else {
+            let running = [];
+            try {
+              const res = await ctx.xboxApi.runningApps(ctx.xboxCfg || {});
+              running = (res && res.apps) || [];
+            } catch (e) {
+              record.runningAppsError = String((e && e.message) || e);
+            }
+            record.framework = { ok: false, sha256: sha, install: inst };
+            record.runningApps = running;
+            const names = running.map(function (app) { return String((app && (app.id || app.name)) || ''); }).filter(Boolean).slice(0, 20).join(', ');
+            throw new Error('Framework-Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt') + (names ? ' Laufende Apps: ' + names : ''));
+          }
+        }
       }
     }
 
@@ -242,6 +263,11 @@ async function run(ctx, job, out) {
       out.steps.push(probe.tag + ': ' + (record.ok ? 'Automatischer Lauf abgeschlossen' : 'FEHLER: ' + record.error));
     }
     result.ok = result.probes.every(function (probe) { return probe.ok; });
+    if (!result.ok) {
+      result.error = result.probes.filter(function (probe) { return !probe.ok; }).map(function (probe) {
+        return probe.tag + ': ' + (probe.error || 'unbekannt');
+      }).join(' | ');
+    }
     result.finished = new Date().toISOString();
     if (result.ok && id) {
       fs.mkdirSync(persistDir, { recursive: true });
