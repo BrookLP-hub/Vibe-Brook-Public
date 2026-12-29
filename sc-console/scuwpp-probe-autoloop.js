@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const probes = require('./jobs/scuwpp-probes');
+const startupMode = require('./startup-mode');
 
 const PROFILE = {
   familyPrefix: 'BrookLP-hub.SCUWPPGLProbe',
@@ -127,6 +128,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     saveRoot: '/storage/emulated/0/XboxLogs',
     completedTag: '',
     lastFailedTag: '',
+    exclusive: false,
     maxRetries: 3,
     retries: 0
   };
@@ -135,8 +137,9 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     try {
       const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
       const state = Object.assign({}, defaults, saved);
-      if (saved.enabled === false && saved.lastFailedTag === undefined && Number(saved.retries || 0) >= Number(state.maxRetries || 3)) {
+      if (startupMode.isLegacyProbeAutostop(saved)) {
         state.enabled = true;
+        state.exclusive = true;
         state.lastFailedTag = String((saved.lastRun && saved.lastRun.tag) || '');
       }
       return state;
@@ -260,8 +263,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
       state.lastRun = { at: new Date().toISOString(), tag: activeTag, ok: false, error: message };
       lines.push('FEHLER: ' + message);
       if (state.retries >= Number(state.maxRetries || 3)) {
-        state.enabled = false;
-        lines.push('Autostop nach ' + state.retries + ' Fehlversuchen.');
+        lines.push('Tag pausiert nach ' + state.retries + ' Fehlversuchen; ein neuer Tag reaktiviert automatisch.');
       }
       writeState(state);
       return { ok: false, error: message, lines: lines, summary: lines.join('\n') };
@@ -308,6 +310,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         pollMinutes: state.pollMinutes,
         completedTag: state.completedTag,
         lastFailedTag: state.lastFailedTag,
+        exclusive: state.exclusive,
         running: running,
         retries: state.retries || 0,
         lastRun: state.lastRun || null
@@ -323,7 +326,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     },
     setSettings: function (patch) {
       const state = readState();
-      for (const key of ['repo', 'tagPrefix', 'runSeconds', 'pollMinutes', 'saveRoot', 'screenshotsAtSeconds']) {
+      for (const key of ['repo', 'tagPrefix', 'runSeconds', 'pollMinutes', 'saveRoot', 'screenshotsAtSeconds', 'exclusive']) {
         if (patch && patch[key] !== undefined) state[key] = patch[key];
       }
       writeState(state);

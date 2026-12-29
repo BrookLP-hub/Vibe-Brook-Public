@@ -217,6 +217,7 @@ test('Alter globaler Autostop wird migriert und ein neuer Tag startet automatisc
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.skipped, undefined);
     assert.equal(api.status().enabled, true);
+    assert.equal(api.status().exclusive, true);
     assert.equal(api.status().retries, 0);
     assert.equal(api.status().completedTag, 'spike4-1b48d5d');
   } finally {
@@ -249,6 +250,47 @@ test('Digest-Fehler erreicht den Probe-Runner nicht und gibt den Lock frei', asy
     assert.equal(releases, 1);
     assert.equal(api.status().lastRun.tag, 'spike4-93434dc');
     assert.equal(api.status().completedTag, '');
+  } finally {
+    api.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Auch Ausnahmen pausieren nur den aktuellen Tag und deaktivieren nicht global', async function () {
+  const tmp = temporaryDirectory();
+  fs.writeFileSync(path.join(tmp, 'scuwpp-probe-autoloop.json'), JSON.stringify({ maxRetries: 2 }));
+  let release = makeRelease('spike4-93434dc');
+  delete release.assets.find(function (item) { return item.name === 'SCUWPP-dev.cer'; }).digest;
+  let probeCalls = 0;
+  const api = mod({
+    persistDir: tmp,
+    initialPollDelayMs: 3600000,
+    latestRelease: async function () { return release; },
+    runProbe: async function () { probeCalls++; return { ok: true }; },
+    acquireXboxLock: async function () { return function () {}; },
+    xboxApi: {},
+    xboxCfg: {},
+    botCfg: {}
+  });
+  try {
+    const first = await api.runRound('auto');
+    assert.equal(first.ok, false);
+    assert.equal(api.status().retries, 1);
+    assert.equal(api.status().enabled, true);
+    const second = await api.runRound('auto');
+    assert.equal(second.ok, false);
+    assert.equal(api.status().retries, 2);
+    assert.equal(api.status().enabled, true);
+    const paused = await api.runRound('auto');
+    assert.equal(paused.skipped, true);
+    assert.equal(probeCalls, 0);
+    release = makeRelease('spike4-3183a04');
+    const nextTag = await api.runRound('auto');
+    assert.equal(nextTag.ok, true, JSON.stringify(nextTag));
+    assert.equal(probeCalls, 1);
+    assert.equal(api.status().retries, 0);
+    assert.equal(api.status().enabled, true);
+    assert.equal(api.status().completedTag, 'spike4-3183a04');
   } finally {
     api.stop();
     fs.rmSync(tmp, { recursive: true, force: true });
