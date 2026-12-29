@@ -56,6 +56,25 @@ stabil und familietauglich bleiben soll.
   gleichzeitig dieselbe Xbox steuern. Der SCUWPP-Loop ist standardmäßig
   aktiviert und kann über die API deaktiviert werden.
 
+## SCUWPP-Einmalproben
+
+- Der Jobmodus `scuwpp-release-probes` in `jobs/pending.json` führt mehrere
+  explizite SCUWPP-Release-Tags nacheinander aus. Downloads werden gegen die
+  im Auftrag gepinnten SHA-256-Werte geprüft; der vorhandene FIFO-Xbox-Lock
+  wird für die gesamte Folge gehalten.
+- Der aktuelle Auftrag installiert `spike4-b87a6b5` und `spike5-ab4e307`.
+  Für Spike 4 wird VCLibs nur bei fehlender oder älterer Version zuerst
+  installiert. Screenshots sind nach 20 und 60 Sekunden vorgesehen; Spike 5
+  läuft 30 Sekunden.
+- Ergebnisse liegen in `jobs/result.json`, die Logs und Screenshots unter
+  `/storage/emulated/0/XboxLogs`. Ein erfolgreich abgeschlossener Job wird in
+  `scuwpp-probes-completed.json` im persistenten Verzeichnis vermerkt und bei
+  einem späteren Redeploy nicht erneut installiert.
+- `ok=true` bedeutet hier nur, dass Installation, Start und Log-Pull
+  automatisiert abgeschlossen wurden. GL-Fehler, WASAPI-Backend, sichtbare
+  Ausgabe und tatsächlich hörbarer Ton werden separat aus Markern, Logs und
+  menschlicher Beobachtung bewertet.
+
 ## Setup (Homedroid-Dashboard)
 
 - Repository: `https://github.com/BrookLP-hub/Vibe-Brook-Public`

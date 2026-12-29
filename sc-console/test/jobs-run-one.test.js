@@ -8,23 +8,22 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const runOne = require('../jobs/run-one.js');
 
-// Der Runner liegt in sc-console/jobs; seine pending.json liegt im echten
-// Modulverzeichnis. Fuer die Tests wird das Modulverzeichnis per Kopie
-// isoliert: einfacher ist, temporaer die echte pending.json zu vermeiden und
-// direkt gegen das Modul zu testen, sobald keine pending.json existiert —
-// deshalb testet dieser Satz (1) den Noop-Fall im sauberen Checkout und
-// (2+3) die Lauflogik ueber einen gemockten ctx mit echter pending.json,
-// die der Test selbst anlegt und wieder entfernt.
-
 const PENDING = path.join(__dirname, '..', 'jobs', 'pending.json');
+const PENDING_BACKUP = PENDING + '.test-backup';
+if (fs.existsSync(PENDING)) fs.renameSync(PENDING, PENDING_BACKUP);
 
 function cleanup() {
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'jobs'))) {
-    if (/^(pending|done-|result)/.test(f)) {
+    if (f === 'pending.json' || /^done-/.test(f) || /^result/.test(f)) {
       try { fs.unlinkSync(path.join(__dirname, '..', 'jobs', f)); } catch (e) {}
     }
   }
 }
+
+test.after(function () {
+  cleanup();
+  if (fs.existsSync(PENDING_BACKUP)) fs.renameSync(PENDING_BACKUP, PENDING);
+});
 
 function makeXboxApi(calls, lockedFirstRead) {
   let firstRead = true;
