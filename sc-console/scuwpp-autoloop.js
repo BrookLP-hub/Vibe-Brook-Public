@@ -193,12 +193,18 @@ module.exports = function createScuwppAutoloop(ctx) {
   let pollTimer = null;
   async function runRound(reason) {
     if (running) return { ok: false, error: 'Es laeuft bereits eine Runde' };
-    if (ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, lines: ['SCUWPP-Runde ' + reason + ': Xbox wird vom Tiramisu-Autoloop verwendet.'] };
+    if (!ctx.acquireXboxLock && ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, lines: ['SCUWPP-Runde ' + reason + ': Xbox wird von einem anderen Autoloop verwendet.'] };
     running = true;
+    let releaseXbox = null;
     const t0 = Date.now();
     let state = readState();
     const lines = ['SCUWPP-Runde ' + reason + ':'];
     try {
+      if (ctx.acquireXboxLock) {
+        lines.push('Warte auf Xbox-Zugriff...');
+        releaseXbox = await ctx.acquireXboxLock('scuwpp');
+        lines.push('Xbox-Zugriff erhalten.');
+      }
       if (!state.enabled) throw new Error('SCUWPP-Autoloop ist deaktiviert (enabled=false)');
 
       const rel = await latestReleaseFn(state.repo, state.tagPrefix);
@@ -262,12 +268,21 @@ module.exports = function createScuwppAutoloop(ctx) {
         lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
       }
 
+      let discResult = '';
       if (pulled && pulled.dir) {
-        for (const resultName of ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-native-result.txt']) {
+        for (const resultName of ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-disc-result.txt', 'scuwpp-native-result.txt']) {
           try {
             const resultLocal = path.join(pulled.dir, resultName);
             await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, '', resultName, resultLocal);
             lines.push(resultName + ' gesichert.');
+            if (resultName === 'scuwpp-disc-result.txt') {
+              const discText = fs.readFileSync(resultLocal, 'utf8');
+              const discMatch = /SCUWPP-DISC-(?:PASS|FAIL)[^\r\n]*/.exec(discText);
+              if (discMatch) {
+                discResult = 'Disc: ' + discMatch[0];
+                lines.push(discResult);
+              }
+            }
             if (pulled.files) pulled.files.push({ name: resultName, sub: 'LocalState', local: resultLocal, ok: true });
           } catch (e) {
             lines.push(resultName + ' nicht gefunden (JVM evtl. nicht gestartet): ' + String((e && e.message) || e).slice(0, 120));
@@ -306,7 +321,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       }
 
       state.completedSha = rel.sha;
-      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true, engine: engineResult || 'UNKNOWN', native: nativeResult || 'UNKNOWN' };
+      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true, engine: engineResult || 'UNKNOWN', disc: discResult || 'UNKNOWN', native: nativeResult || 'UNKNOWN' };
       writeState(state);
 
       const elapsed = Math.round((Date.now() - t0) / 1000);
@@ -326,6 +341,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       }
       return { ok: false, error: msg, lines: lines };
     } finally {
+      if (releaseXbox) releaseXbox();
       running = false;
     }
   }

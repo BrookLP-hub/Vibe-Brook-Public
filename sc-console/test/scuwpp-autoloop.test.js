@@ -254,7 +254,8 @@ test('Spike-2/3-Lauf zieht Resultdateien und meldet Engine/native getrennt', asy
       pullLogs: async () => ({ ok: true, dir: logDir, files: [{ name: 'scuwpp.log', local: logFile, ok: true }], message: 'ok' }),
       readFileFull: async (cfg, area, pfn, sub, name, local) => {
         resultNames.push(name);
-        fs.writeFileSync(local, name === 'scuwpp-engine-result.txt' ? 'SCUWPP-ENGINE-START\nSCUWPP-ENGINE-PASS\n' : 'JIT-PASS\n');
+        const content = name === 'scuwpp-engine-result.txt' ? 'SCUWPP-ENGINE-START\nSCUWPP-ENGINE-PASS\n' : name === 'scuwpp-disc-result.txt' ? 'SCUWPP-DISC-PASS synthetic=6 userReaders=0\n' : 'JIT-PASS\n';
+        fs.writeFileSync(local, content);
         return { ok: true };
       }
     }
@@ -262,14 +263,47 @@ test('Spike-2/3-Lauf zieht Resultdateien und meldet Engine/native getrennt', asy
   try {
     const res = await api.runRound('auto');
     assert.strictEqual(res.ok, true);
-    assert.deepStrictEqual(resultNames, ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-native-result.txt']);
+    assert.deepStrictEqual(resultNames, ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-disc-result.txt', 'scuwpp-native-result.txt']);
     assert.match(res.summary, /Spike 2: jit=PASS engine=PASS/);
     assert.match(res.summary, /Engine: PASS/);
     assert.match(res.summary, /Native: d3d=PASS input=CONNECTED gamepads=1 frames=60/);
     assert.strictEqual(api.status().lastRun.engine, 'Engine: PASS');
+    assert.strictEqual(api.status().lastRun.disc, 'Disc: SCUWPP-DISC-PASS synthetic=6 userReaders=0');
     assert.strictEqual(api.status().lastRun.native, 'Native: d3d=PASS input=CONNECTED gamepads=1 frames=60');
+    assert.match(res.summary, /Disc: SCUWPP-DISC-PASS synthetic=6 userReaders=0/);
+    assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-disc-result.txt' && file.ok));
     assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-engine-result.txt' && file.ok));
     assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-native-result.txt' && file.ok));
+  } finally {
+    api.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('SCUWPP gibt den Xbox-Lock bei einem frühen Fehler frei', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
+  fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: false }));
+  let acquisitions = 0;
+  let releases = 0;
+  const api = mod({
+    persistDir: tmpDir,
+    initialPollDelayMs: 3600000,
+    acquireXboxLock: async owner => {
+      assert.strictEqual(owner, 'scuwpp');
+      acquisitions++;
+      return () => { releases++; };
+    },
+    xboxApi: { listApps: async () => { throw new Error('Xbox-Zugriff nicht erwartet'); } },
+    xboxCfg: {},
+    botCfg: {}
+  });
+  try {
+    const res = await api.runRound('manuell');
+    assert.strictEqual(res.ok, false);
+    assert.match(res.error, /deaktiviert/);
+    assert.strictEqual(acquisitions, 1);
+    assert.strictEqual(releases, 1);
+    assert.strictEqual(api.status().running, false);
   } finally {
     api.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });

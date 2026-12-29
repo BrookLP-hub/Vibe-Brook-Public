@@ -408,6 +408,7 @@ const server = http.createServer(async function (req, res) {
 // ---------------- Autoloop (SC-Runde vollautomatisch) ----------------
 let autoloopApi = null;
 let scuwppAutoloopApi = null;
+const xboxLock = require('./xbox-lock')(log);
 function startAutoloop() {
   try {
     autoloopApi = require('./autoloop')({
@@ -415,7 +416,7 @@ function startAutoloop() {
       xboxApi: xboxApi,
       xboxCfg: XBOX_CFG,
       botCfg: BOT_CFG,
-      isXboxBusy: function () { return Boolean(scuwppAutoloopApi && scuwppAutoloopApi.status().running); }
+      acquireXboxLock: xboxLock.acquire
     });
   } catch (err) {
     log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
@@ -428,7 +429,7 @@ function startScuwppAutoloop() {
       xboxApi: xboxApi,
       xboxCfg: XBOX_CFG,
       botCfg: BOT_CFG,
-      isXboxBusy: function () { return Boolean(autoloopApi && autoloopApi.status().running); }
+      acquireXboxLock: xboxLock.acquire
     });
     log('SCUWPP-Autoloop initialisiert.');
   } catch (err) {
