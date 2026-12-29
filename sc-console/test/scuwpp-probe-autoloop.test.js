@@ -149,14 +149,18 @@ test('Erfolgreicher Einmaljob wird ohne Doppelinstallation übernommen', async f
   }
 });
 
-test('Fehlender Finalmarker wird nicht completed und stoppt nach maxRetries', async function () {
+test('Fehler pausieren nur den aktuellen Tag und ein neuer Tag setzt retries zurück', async function () {
   const tmp = temporaryDirectory();
+  fs.writeFileSync(path.join(tmp, 'scuwpp-probe-autoloop.json'), JSON.stringify({ maxRetries: 2 }));
+  let release = makeRelease('spike4-93434dc');
+  let probeCalls = 0;
   let releases = 0;
   const api = mod({
     persistDir: tmp,
     initialPollDelayMs: 3600000,
-    latestRelease: async function () { return makeRelease('spike4-93434dc'); },
+    latestRelease: async function () { return release; },
     runProbe: async function () {
+      probeCalls++;
       return { ok: false, error: 'Finaler Probe-Marker fehlt', steps: ['Logs gesichert'], markers: [] };
     },
     acquireXboxLock: async function () { return function () { releases++; }; },
@@ -167,16 +171,54 @@ test('Fehlender Finalmarker wird nicht completed und stoppt nach maxRetries', as
   try {
     const first = await api.runRound('auto');
     assert.equal(first.ok, false);
-    assert.equal(api.status().completedTag, '');
     assert.equal(api.status().retries, 1);
-    assert.equal(api.status().enabled, true);
-    fs.writeFileSync(path.join(tmp, 'scuwpp-probe-autoloop.json'), JSON.stringify({ maxRetries: 2, retries: 1 }));
+    assert.equal(api.status().lastFailedTag, 'spike4-93434dc');
     const second = await api.runRound('auto');
     assert.equal(second.ok, false);
     assert.equal(api.status().retries, 2);
-    assert.equal(api.status().enabled, false);
+    assert.equal(api.status().enabled, true);
+    const paused = await api.runRound('auto');
+    assert.equal(paused.skipped, true);
+    assert.equal(probeCalls, 2);
+    assert.equal(api.status().enabled, true);
+    release = makeRelease('spike4-3454015');
+    const nextTag = await api.runRound('auto');
+    assert.equal(nextTag.ok, false);
+    assert.equal(probeCalls, 3);
+    assert.equal(api.status().retries, 1);
+    assert.equal(api.status().lastFailedTag, 'spike4-3454015');
     assert.equal(api.status().completedTag, '');
-    assert.equal(releases, 2);
+    assert.equal(releases, 4);
+  } finally {
+    api.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Alter globaler Autostop wird migriert und ein neuer Tag startet automatisch', async function () {
+  const tmp = temporaryDirectory();
+  fs.writeFileSync(path.join(tmp, 'scuwpp-probe-autoloop.json'), JSON.stringify({
+    enabled: false,
+    maxRetries: 3,
+    retries: 3,
+    lastRun: { tag: 'spike4-3454015', ok: false }
+  }));
+  const api = mod({
+    persistDir: tmp,
+    initialPollDelayMs: 3600000,
+    latestRelease: async function () { return makeRelease('spike4-1b48d5d'); },
+    runProbe: async function () { return { ok: true, steps: [], markers: [] }; },
+    xboxApi: {},
+    xboxCfg: {},
+    botCfg: {}
+  });
+  try {
+    const result = await api.runRound('auto');
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.skipped, undefined);
+    assert.equal(api.status().enabled, true);
+    assert.equal(api.status().retries, 0);
+    assert.equal(api.status().completedTag, 'spike4-1b48d5d');
   } finally {
     api.stop();
     fs.rmSync(tmp, { recursive: true, force: true });

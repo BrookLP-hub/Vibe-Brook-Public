@@ -126,13 +126,21 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     pollMinutes: 5,
     saveRoot: '/storage/emulated/0/XboxLogs',
     completedTag: '',
+    lastFailedTag: '',
     maxRetries: 3,
     retries: 0
   };
 
   function readState() {
-    try { return Object.assign({}, defaults, JSON.parse(fs.readFileSync(statePath, 'utf8'))); }
-    catch (e) { return Object.assign({}, defaults); }
+    try {
+      const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      const state = Object.assign({}, defaults, saved);
+      if (saved.enabled === false && saved.lastFailedTag === undefined && Number(saved.retries || 0) >= Number(state.maxRetries || 3)) {
+        state.enabled = true;
+        state.lastFailedTag = String((saved.lastRun && saved.lastRun.tag) || '');
+      }
+      return state;
+    } catch (e) { return Object.assign({}, defaults); }
   }
 
   function writeState(state) {
@@ -142,6 +150,16 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     } catch (e) {
       log('Status schreiben fehlgeschlagen: ' + String((e && e.message) || e));
     }
+  }
+
+  function recordFailure(state, tag) {
+    const failureTag = String(tag || '(release-query)');
+    if (state.lastFailedTag !== failureTag) {
+      state.lastFailedTag = failureTag;
+      state.retries = 0;
+    }
+    state.retries = (state.retries || 0) + 1;
+    return state.retries;
   }
 
   function notify(text) {
@@ -182,6 +200,17 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
       const tag = String(release.tag_name || '');
       activeTag = tag;
       lines.push('Release: ' + tag);
+      if (state.lastFailedTag !== tag) {
+        state.lastFailedTag = tag;
+        state.retries = 0;
+      }
+      if (state.retries >= Number(state.maxRetries || 3) && reason !== 'manuell') {
+        const message = tag + ' pausiert nach ' + state.retries + ' Fehlversuchen; ein neuer Tag reaktiviert automatisch.';
+        log(message);
+        lines.push(message);
+        writeState(state);
+        return { ok: true, skipped: true, tag: tag, lines: lines };
+      }
       if (state.completedTag !== tag && completedOneShot(persistDir, tag)) {
         state.completedTag = tag;
         state.retries = 0;
@@ -212,7 +241,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         state.completedTag = tag;
         state.retries = 0;
       } else {
-        state.retries = (state.retries || 0) + 1;
+        recordFailure(state, tag);
       }
       lines.push.apply(lines, record.steps || []);
       lines.push.apply(lines, record.markers || []);
@@ -220,15 +249,14 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
       if (!record.ok) {
         lines.push('FEHLER: ' + String(record.error || 'unbekannt'));
         if (state.retries >= Number(state.maxRetries || 3)) {
-          state.enabled = false;
-          lines.push('Autostop nach ' + state.retries + ' Fehlversuchen.');
+          lines.push('Tag pausiert nach ' + state.retries + ' Fehlversuchen; ein neuer Tag reaktiviert automatisch.');
         }
       }
       writeState(state);
       return { ok: Boolean(record.ok), tag: tag, record: record, lines: lines, summary: lines.join('\n') };
     } catch (error) {
       const message = String((error && error.message) || error);
-      state.retries = (state.retries || 0) + 1;
+      recordFailure(state, activeTag);
       state.lastRun = { at: new Date().toISOString(), tag: activeTag, ok: false, error: message };
       lines.push('FEHLER: ' + message);
       if (state.retries >= Number(state.maxRetries || 3)) {
@@ -279,6 +307,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         screenshotsAtSeconds: state.screenshotsAtSeconds,
         pollMinutes: state.pollMinutes,
         completedTag: state.completedTag,
+        lastFailedTag: state.lastFailedTag,
         running: running,
         retries: state.retries || 0,
         lastRun: state.lastRun || null
