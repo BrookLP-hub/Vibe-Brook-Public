@@ -137,7 +137,7 @@ async function stopAndPull(ctx, probe, record) {
 }
 
 async function runProbe(ctx, repo, probe) {
-  const record = { tag: probe.tag, ok: false, screenshots: [], steps: [] };
+  const record = { tag: probe.tag, ok: false, screenshots: [], screenshotErrors: [], steps: [] };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probe-'));
   const download = ctx.downloadFile || downloadFile;
   const sleepFn = ctx.sleep || sleep;
@@ -220,8 +220,15 @@ async function runProbe(ctx, repo, probe) {
       await sleepFn((at - elapsed) * 1000);
       elapsed = at;
       const shot = path.join(record.saveRoot, 'scuwpp-' + probe.tag + '-' + Date.now() + '.png');
-      await ctx.xboxApi.screenshot(ctx.xboxCfg || {}, shot);
-      record.screenshots.push(shot);
+      try {
+        await ctx.xboxApi.screenshot(ctx.xboxCfg || {}, shot);
+        record.screenshots.push(shot);
+      } catch (e) {
+        const error = String((e && e.message) || e);
+        record.screenshotErrors.push({ at: at, path: shot, error: error });
+        record.steps.push('Screenshot bei ' + at + 's fehlgeschlagen: ' + error);
+        log(probe.tag + ': Screenshot bei ' + at + 's fehlgeschlagen: ' + error);
+      }
     }
     if (elapsed < runSeconds) await sleepFn((runSeconds - elapsed) * 1000);
     await stopAndPull(ctx, probe, record);

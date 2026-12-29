@@ -72,6 +72,10 @@ stabil und familietauglich bleiben soll.
   `scuwpp-gl-extensions.txt` und das ebenfalls im LocalState liegende
   `stderr.log` unter `/storage/emulated/0/XboxLogs` gesichert. Nur die
   jeweilige Ziel-App darf beendet werden.
+- Ein Fehler beim optionalen Screenshot wird mit Zeitpunkt und Fehlermeldung
+  protokolliert; spätere Screenshot-Termine, die volle Laufzeit sowie Log- und
+  Ergebnisdatei-Pull laufen weiter. Installations-, Start-, Log-Pull-,
+  fehlende Ergebnisdatei- und Finalmarkerfehler bleiben fatal.
 - Der FIFO-Xbox-Lock wird für die gesamte Runde gehalten und in allen Fehlerpfaden
   freigegeben. Ein erfolgreicher Tag wird in `scuwpp-probe-autoloop.json`
   gespeichert und automatisch nicht erneut deployed. Ein fehlender Finalmarker
