@@ -221,3 +221,54 @@ test('Fehlgeschlagene Installation wird nicht als installierter SHA verbucht', a
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Besetzte Xbox wird nach 15 Sekunden erneut geprueft', () => {
+  assert.strictEqual(mod.nextPollDelay({ pollMinutes: 5 }, { skipped: true, busy: true }), 15000);
+  assert.strictEqual(mod.nextPollDelay({ pollMinutes: 5 }, { skipped: true }), 300000);
+  assert.strictEqual(mod.nextPollDelay({ pollMinutes: 1 }, null), 60000);
+  assert.strictEqual(mod.nextPollDelay({}, null), 300000);
+});
+
+test('Spike-2-Lauf zieht Engine-Result und meldet JIT/Engine getrennt', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
+  const logDir = path.join(tmpDir, 'logs');
+  fs.mkdirSync(logDir);
+  const logFile = path.join(logDir, 'scuwpp.log');
+  fs.writeFileSync(logFile, '[wx] probe result: PASS\n=== SCUWPP Spike 1 end: wx=PASS java=PASS ===\n=== SCUWPP Spike 2 end: wx=PASS jit=PASS engine=PASS (headless; no rendering/audio/input claim) ===\n');
+  fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: 'e09f136', completedSha: '', runSeconds: 1 }));
+  const family = 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba';
+  const app = { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.30.0_x64__khq91b3d51dba', familyName: family, rid: 'App' };
+  const resultNames = [];
+  const api = mod({
+    persistDir: tmpDir,
+    initialPollDelayMs: 3600000,
+    sleep: async () => {},
+    latestRelease: async () => ({ tag: 'spike1-e09f136', sha: 'e09f136', assets: [] }),
+    downloadAssets: async () => { throw new Error('Download nicht erwartet'); },
+    xboxCfg: {},
+    botCfg: {},
+    xboxApi: {
+      listApps: async () => ({ apps: [app] }),
+      killApp: async () => ({ ok: true }),
+      launchApp: async () => ({ ok: true }),
+      pullLogs: async () => ({ ok: true, dir: logDir, files: [{ name: 'scuwpp.log', local: logFile, ok: true }], message: 'ok' }),
+      readFileFull: async (cfg, area, pfn, sub, name, local) => {
+        resultNames.push(name);
+        fs.writeFileSync(local, name === 'scuwpp-engine-result.txt' ? 'SCUWPP-ENGINE-START\nSCUWPP-ENGINE-PASS\n' : 'JIT-PASS\n');
+        return { ok: true };
+      }
+    }
+  });
+  try {
+    const res = await api.runRound('auto');
+    assert.strictEqual(res.ok, true);
+    assert.deepStrictEqual(resultNames, ['spike1-result.txt', 'scuwpp-engine-result.txt']);
+    assert.match(res.summary, /Spike 2: jit=PASS engine=PASS/);
+    assert.match(res.summary, /Engine: PASS/);
+    assert.strictEqual(api.status().lastRun.engine, 'Engine: PASS');
+    assert.ok(res.pulled.files.some(file => file.name === 'scuwpp-engine-result.txt' && file.ok));
+  } finally {
+    api.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
