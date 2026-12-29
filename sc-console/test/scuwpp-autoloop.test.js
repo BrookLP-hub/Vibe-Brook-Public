@@ -23,6 +23,23 @@ test('shaFromTag lehnt ungueltige Tags ab', () => {
   assert.strictEqual(mod.shaFromTag('spike1-xyz'), '');
 });
 
+test('Latest Release wird unabhaengig von der API-Reihenfolge ausgewaehlt', () => {
+  const msix = { name: 'SCUWPP-Spike1.msix' };
+  const cer = { name: 'SCUWPP-dev.cer' };
+  const rels = [
+    { tag_name: 'spike1-ecae739', published_at: '2026-12-29T00:50:02Z', assets: [msix] },
+    { tag_name: 'spike1-9d46e55', published_at: '2026-12-29T01:53:24Z', assets: [msix] },
+    { tag_name: 'spike5-4648530', published_at: '2026-12-29T02:27:39Z', assets: [msix] },
+    { tag_name: 'spike1-4648530', published_at: '2026-12-29T02:26:49Z', assets: [cer, { name: 'engine-build-info.txt' }, msix] },
+    { tag_name: 'spike1-fffffff', published_at: '2026-12-29T03:00:00Z', draft: true, assets: [msix] },
+    { tag_name: 'spike1-eeeeeee', published_at: '2026-12-29T03:00:00Z', assets: [cer] }
+  ];
+  const best = mod.selectLatestRelease(rels, 'spike1-');
+  assert.strictEqual(best.tag, 'spike1-4648530');
+  assert.strictEqual(best.sha, '4648530');
+  assert.deepStrictEqual(best.assets.map(asset => asset.name), ['SCUWPP-dev.cer', 'SCUWPP-Spike1.msix']);
+});
+
 test('selectScuwppApp findet SCUWPP-Paket per Family-Prefix', () => {
   const apps = [
     { fullName: 'Xan.Tiramisu_0.2.71.0_x64__x81jywntpvgne', familyName: 'Xan.Tiramisu_x81jywntpvgne', rid: 'App' },

@@ -103,6 +103,27 @@ function shaFromTag(tag) {
   return m ? m[1].toLowerCase() : '';
 }
 
+function selectLatestRelease(rels, tagPrefix) {
+  let best = null;
+  for (const r of (rels || [])) {
+    if (r.draft) continue;
+    const tag = String(r.tag_name || '');
+    if (tag.indexOf(tagPrefix) !== 0) continue;
+    const sha = shaFromTag(tag);
+    if (!sha) continue;
+    const assets = (r.assets || []).filter(function (a) { return /\.msix$/i.test(a.name || '') || /\.cer$/i.test(a.name || ''); });
+    if (!assets.some(function (a) { return /\.msix$/i.test(a.name || ''); })) continue;
+    const publishedAt = r.published_at || r.created_at || '';
+    const parsedTime = Date.parse(publishedAt);
+    const publishedMs = Number.isFinite(parsedTime) ? parsedTime : 0;
+    if (!best || publishedMs > best.publishedMs || (publishedMs === best.publishedMs && tag > best.tag)) {
+      best = { tag: tag, sha: sha, assets: assets, publishedAt: publishedAt, publishedMs: publishedMs };
+    }
+  }
+  if (best) delete best.publishedMs;
+  return best;
+}
+
 function nextPollDelay(state, result) {
   if (result && result.skipped && result.busy) return 15000;
   return Math.max(1, Number(state && state.pollMinutes) || 5) * 60000;
@@ -160,18 +181,8 @@ module.exports = function createScuwppAutoloop(ctx) {
   // Neuestes spike1-<sha> Release mit MSIX-Asset finden.
   async function latestRelease(repo, tagPrefix) {
     const rels = await httpJson('https://api.github.com/repos/' + repo + '/releases?per_page=30');
-    let best = null;
-    for (const r of (rels || [])) {
-      if (r.draft) continue;                  // Drafts sind fuer unauth. API unsichtbar
-      const tag = String(r.tag_name || '');
-      if (tag.indexOf(tagPrefix) !== 0) continue;
-      const sha = shaFromTag(tag);
-      if (!sha) continue;
-      const assets = (r.assets || []).filter(function (a) { return /\.msix$/i.test(a.name || '') || /\.cer$/i.test(a.name || ''); });
-      if (!assets.some(function (a) { return /\.msix$/i.test(a.name || ''); })) continue;
-      // Neuestes Release = zuerst in der Liste (GitHub sortiert nach created_at desc)
-      if (!best) best = { tag: tag, sha: sha, assets: assets, publishedAt: r.published_at || '' };
-    }
+    const best = selectLatestRelease(rels, tagPrefix);
+    if (best) log('SCUWPP Release ausgewählt: ' + best.tag + ' (' + best.publishedAt + ')');
     return best;
   }
 
@@ -210,6 +221,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       const rel = await latestReleaseFn(state.repo, state.tagPrefix);
       if (!rel) throw new Error('kein spike1-* Release mit MSIX im Repo ' + state.repo + ' gefunden');
       lines.push('Release: ' + rel.tag + ' (SHA ' + rel.sha + ')');
+      log('Release: ' + rel.tag + ' (SHA ' + rel.sha + ')');
 
       const appBefore = await findScuwppApp();
       let pfn = (appBefore && appBefore.fullName) || state.familyFallback;
@@ -218,7 +230,9 @@ module.exports = function createScuwppAutoloop(ctx) {
       const installCompleted = state.installedSha === rel.sha;
       const runCompleted = state.completedSha === rel.sha;
       if (runCompleted && reason !== 'manuell') {
-        lines.push('SHA ' + rel.sha + ' bereits abgeschlossen - kein Redeploy.');
+        const message = 'SHA ' + rel.sha + ' bereits abgeschlossen - kein Redeploy.';
+        log(message);
+        lines.push(message);
         return { ok: true, skipped: true, lines: lines };
       }
 
@@ -410,4 +424,5 @@ module.exports = function createScuwppAutoloop(ctx) {
 module.exports.selectScuwppApp = selectScuwppApp;
 module.exports.scuwppAppId = scuwppAppId;
 module.exports.shaFromTag = shaFromTag;
+module.exports.selectLatestRelease = selectLatestRelease;
 module.exports.nextPollDelay = nextPollDelay;
