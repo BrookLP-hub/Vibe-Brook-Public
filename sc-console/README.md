@@ -43,6 +43,18 @@ stabil und familietauglich bleiben soll.
   Abfragefehler bricht er vor Download und Boot ab und nennt sichtbare
   Tiramisu-Kandidaten.
 
+## SCUWPP-Autoloop
+
+- Beobachtet nicht-draft Releases `spike1-<sha>` in `BrookLP-hub/SCUWPP`,
+  lädt MSIX + Zertifikat, installiert über WDP, startet die App und zieht nach
+  90 Sekunden `scuwpp.log`, `jit.log` und `spike1-result.txt`.
+- Nach drei aufeinanderfolgenden Fehlversuchen stoppt er automatisch.
+- Status: `GET /api/scuwpp/status`; manueller Lauf: `POST /api/scuwpp/run`;
+  Einstellungen: `POST /api/scuwpp/settings`.
+- Die Initialisierung läuft unabhängig vom Tiramisu-Autoloop und von alten
+  Einmaljobs. Der Loop ist standardmäßig aktiviert und kann über die API
+  deaktiviert werden.
+
 ## Setup (Homedroid-Dashboard)
 
 - Repository: `https://github.com/BrookLP-hub/Vibe-Brook-Public`

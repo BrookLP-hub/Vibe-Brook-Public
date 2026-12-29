@@ -88,12 +88,15 @@ const server = http.createServer(async function (req, res) {
     if (req.method === 'GET' && url.pathname === '/api/status') {
       let autoloop = null;
       try { autoloop = autoloopApi ? autoloopApi.status() : null; } catch (e) {}
+      let scuwppAutoloop = null;
+      try { scuwppAutoloop = scuwppAutoloopApi ? scuwppAutoloopApi.status() : null; } catch (e) {}
       json({
         service: 'sc-console',
         xboxConfigured: Boolean(XBOX_CFG.host),
         romDir: XBOX_CFG.romDir,
         tgSendConfigured: Boolean(BOT_CFG.token && BOT_CFG.chatId),
-        autoloop: autoloop
+        autoloop: autoloop,
+        scuwppAutoloop: scuwppAutoloop
       });
       return;
     }
@@ -338,6 +341,29 @@ const server = http.createServer(async function (req, res) {
       json(autoloopApi.status());
       return;
     }
+    // ---- SCUWPP-Autoloop (nativer UWP-Host, unabhaengig vom Tiramisu-Loop) ----
+    if (req.method === 'GET' && url.pathname === '/api/scuwpp/status') {
+      json(scuwppAutoloopApi ? scuwppAutoloopApi.status() : { error: 'SCUWPP-Autoloop nicht initialisiert' });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/scuwpp/run') {
+      if (!scuwppAutoloopApi) return json({ error: 'SCUWPP-Autoloop nicht initialisiert' }, 500);
+      const st = scuwppAutoloopApi.status();
+      if (st.running) return json({ error: 'Es laeuft bereits eine SCUWPP-Runde' }, 409);
+      scuwppAutoloopApi.runAndNotify('manuell').catch(function (e) { log('SCUWPP-Runde fehlgeschlagen: ' + ((e && e.message) || e)); });
+      json({ ok: true, message: 'SCUWPP-Runde gestartet (Ergebnis per Telegram und unter /api/scuwpp/status)', status: st });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/scuwpp/settings') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      if (!scuwppAutoloopApi) return json({ error: 'SCUWPP-Autoloop nicht initialisiert' }, 500);
+      if (data && data.enabled !== undefined) { scuwppAutoloopApi.setEnabled(Boolean(data.enabled)); delete data.enabled; }
+      if (data && Object.keys(data).length) scuwppAutoloopApi.setSettings(data);
+      json(scuwppAutoloopApi.status());
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         tgTokenSet: Boolean(BOT_CFG.token),
@@ -381,6 +407,7 @@ const server = http.createServer(async function (req, res) {
 
 // ---------------- Autoloop (SC-Runde vollautomatisch) ----------------
 let autoloopApi = null;
+let scuwppAutoloopApi = null;
 function startAutoloop() {
   try {
     autoloopApi = require('./autoloop')({
@@ -393,11 +420,25 @@ function startAutoloop() {
     log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
+function startScuwppAutoloop() {
+  try {
+    scuwppAutoloopApi = require('./scuwpp-autoloop')({
+      persistDir: path.dirname(CONFIG_PATH),
+      xboxApi: xboxApi,
+      xboxCfg: XBOX_CFG,
+      botCfg: BOT_CFG
+    });
+    log('SCUWPP-Autoloop initialisiert.');
+  } catch (err) {
+    log('SCUWPP-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
+  }
+}
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
 } else {
   startAutoloop();
 }
+startScuwppAutoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
