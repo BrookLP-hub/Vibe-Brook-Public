@@ -1,0 +1,265 @@
+'use strict';
+
+const crypto = require('crypto');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+
+function log(msg) { console.log(new Date().toISOString(), '[scuwpp-probes]', msg); }
+function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+function compareVersions(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+function packageVersion(app) {
+  return (String((app && app.fullName) || '').match(/_(\d+\.\d+\.\d+\.\d+)_x64__/) || [])[1] || '';
+}
+
+function selectPackage(apps, prefix) {
+  let best = null;
+  const expected = String(prefix || '');
+  if (!expected) return null;
+  for (const app of (apps || [])) {
+    if (!app) continue;
+    const fullName = String(app.fullName || '');
+    const familyName = String(app.familyName || '');
+    if (fullName.indexOf(expected + '_') !== 0 && familyName.indexOf(expected + '_') !== 0) continue;
+    if (!best || compareVersions(packageVersion(app), packageVersion(best)) > 0) best = app;
+  }
+  return best;
+}
+
+function appId(app, family) {
+  const rid = String((app && app.rid) || 'App');
+  return rid.indexOf('!') >= 0 ? rid : String(family || '') + '!' + rid;
+}
+
+function releaseUrl(repo, tag, asset) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) throw new Error('Ungueltiges Repo: ' + repo);
+  if (!/^spike[0-9]+-[0-9a-f]{7,}$/i.test(String(tag || ''))) throw new Error('Ungueltiger Release-Tag: ' + tag);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(String(asset || ''))) throw new Error('Ungueltiger Asset-Name: ' + asset);
+  return 'https://github.com/' + String(repo).split('/').map(encodeURIComponent).join('/') +
+    '/releases/download/' + encodeURIComponent(tag) + '/' + encodeURIComponent(asset);
+}
+
+function downloadFile(url, dest, redirects) {
+  const count = redirects || 0;
+  return new Promise(function (resolve, reject) {
+    let parsed;
+    try { parsed = new URL(url); } catch (e) { reject(e); return; }
+    if (parsed.protocol !== 'https:') {
+      reject(new Error('Nur HTTPS-Downloads sind erlaubt: ' + url));
+      return;
+    }
+    const req = https.get(parsed, { headers: { 'User-Agent': 'sc-console-scuwpp-probes' } }, function (res) {
+      const status = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+        res.resume();
+        if (count >= 5) {
+          reject(new Error('Zu viele Download-Redirects: ' + url));
+          return;
+        }
+        let next;
+        try { next = new URL(res.headers.location, parsed).toString(); } catch (e) { reject(e); return; }
+        downloadFile(next, dest, count + 1).then(resolve, reject);
+        return;
+      }
+      if (status !== 200) {
+        let data = '';
+        res.on('data', function (chunk) { data += chunk; });
+        res.on('end', function () { reject(new Error('Download HTTP ' + status + ': ' + data.slice(0, 160))); });
+        return;
+      }
+      const ws = fs.createWriteStream(dest, { flags: 'wx' });
+      res.on('error', function (e) { ws.destroy(); reject(e); });
+      ws.on('error', reject);
+      ws.on('finish', function () { resolve(dest); });
+      res.pipe(ws);
+    });
+    req.on('error', reject);
+    req.setTimeout(300000, function () { req.destroy(new Error('Download-Timeout: ' + url)); });
+  });
+}
+
+async function downloadVerified(url, dest, expectedSha256, download) {
+  const expected = String(expectedSha256 || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(expected)) throw new Error('expectedSha256 fehlt oder ist ungueltig: ' + url);
+  await download(url, dest);
+  const actual = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
+  if (actual !== expected) {
+    fs.rmSync(dest, { force: true });
+    throw new Error('HASH-STIMMT-NICHT: ' + actual + ' != ' + expected + ' fuer ' + path.basename(dest));
+  }
+  return actual;
+}
+
+async function listApps(ctx) {
+  const res = await ctx.xboxApi.listApps(ctx.xboxCfg || {});
+  return (res && res.apps) || [];
+}
+
+async function stopAndPull(ctx, probe, record) {
+  const sleepFn = ctx.sleep || sleep;
+  try { await ctx.xboxApi.killApp(ctx.xboxCfg || {}, record.pfn); } catch (e) {}
+  await sleepFn(5000);
+  const pulled = await ctx.xboxApi.pullLogs(ctx.xboxCfg || {}, record.pfn, record.saveRoot);
+  if (!pulled || !pulled.dir) throw new Error('Log-Pull ohne Zielverzeichnis');
+  record.logDir = pulled.dir;
+  record.logMessage = pulled.message || '';
+  record.resultFiles = {};
+  for (const name of (probe.resultFiles || [])) {
+    const local = path.join(pulled.dir, name);
+    try {
+      await ctx.xboxApi.readFileFull(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', name, local);
+      const content = fs.readFileSync(local, 'utf8');
+      record.resultFiles[name] = { path: local, content: content.slice(-8000), truncated: content.length > 8000 };
+    } catch (e) {
+      record.resultFiles[name] = { error: String((e && e.message) || e) };
+    }
+  }
+  const logFile = (pulled.files || []).find(function (f) { return f && f.ok && /scuwpp\.log/i.test(f.name || ''); });
+  const logPath = logFile && logFile.local ? logFile.local : path.join(pulled.dir, 'scuwpp.log');
+  const text = fs.readFileSync(logPath, 'utf8');
+  record.markers = text.split(/\r?\n/).filter(function (line) {
+    return line.indexOf(String(probe.markerPrefix || '=== SCUWPP Spike')) >= 0;
+  }).slice(-20);
+  const missing = Object.keys(record.resultFiles).filter(function (name) { return record.resultFiles[name].error; });
+  if (missing.length) throw new Error('Resultdateien fehlen: ' + missing.join(', '));
+  if (!record.markers.length) throw new Error('Finaler Probe-Marker fehlt: ' + probe.markerPrefix);
+}
+
+async function runProbe(ctx, repo, probe) {
+  const record = { tag: probe.tag, ok: false, screenshots: [], steps: [] };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probe-'));
+  const download = ctx.downloadFile || downloadFile;
+  const sleepFn = ctx.sleep || sleep;
+  record.saveRoot = probe.saveRoot || '/storage/emulated/0/XboxLogs';
+  try {
+    if (!probe.familyPrefix || !probe.msix || !probe.cert) throw new Error('familyPrefix, msix und cert sind erforderlich');
+    const runSeconds = Number(probe.runSeconds || 30);
+    if (!Number.isFinite(runSeconds) || runSeconds <= 0 || runSeconds > 300) throw new Error('runSeconds ungueltig');
+    let apps = await listApps(ctx);
+    const existing = selectPackage(apps, probe.familyPrefix);
+    if (existing && existing.fullName) {
+      try { await ctx.xboxApi.killApp(ctx.xboxCfg || {}, existing.fullName); } catch (e) {}
+      await sleepFn(3000);
+    }
+
+    if (probe.framework) {
+      const framework = probe.framework;
+      const installed = selectPackage(apps, framework.familyPrefix);
+      if (installed && compareVersions(packageVersion(installed), framework.minVersion) >= 0) {
+        record.framework = { skipped: true, pfn: installed.fullName, version: packageVersion(installed) };
+      } else {
+        const frameworkPath = path.join(tmp, framework.asset);
+        const sha = await downloadVerified(releaseUrl(repo, probe.tag, framework.asset), frameworkPath, framework.expectedSha256, download);
+        const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [frameworkPath]);
+        if (!inst || inst.ok !== true) throw new Error('Framework-Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt'));
+        record.framework = { ok: true, sha256: sha, install: inst };
+        record.steps.push('Framework installiert');
+      }
+    }
+
+    const msixPath = path.join(tmp, probe.msix.asset);
+    const certPath = path.join(tmp, probe.cert.asset);
+    record.msixSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.msix.asset), msixPath, probe.msix.expectedSha256, download);
+    record.certSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.cert.asset), certPath, probe.cert.expectedSha256, download);
+    const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [msixPath, certPath]);
+    if (!inst || inst.ok !== true) throw new Error('Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt'));
+    record.install = inst;
+    record.steps.push('MSIX installiert');
+
+    apps = await listApps(ctx);
+    const app = selectPackage(apps, probe.familyPrefix);
+    if (!app || !app.fullName) throw new Error('Paket nach Installation nicht gefunden: ' + probe.familyPrefix);
+    record.pfn = app.fullName;
+    record.family = app.familyName || probe.familyPrefix;
+    record.version = packageVersion(app);
+    await ctx.xboxApi.launchApp(ctx.xboxCfg || {}, appId(app, record.family), record.family, record.pfn);
+    record.launched = true;
+    record.steps.push('App gestartet');
+
+    const shots = (probe.screenshotsAtSeconds || []).map(Number).sort(function (a, b) { return a - b; });
+    let elapsed = 0;
+    fs.mkdirSync(record.saveRoot, { recursive: true });
+    for (const at of shots) {
+      if (!Number.isFinite(at) || at <= elapsed || at > runSeconds) throw new Error('Screenshot-Zeitpunkt ungueltig: ' + at);
+      await sleepFn((at - elapsed) * 1000);
+      elapsed = at;
+      const shot = path.join(record.saveRoot, 'scuwpp-' + probe.tag + '-' + Date.now() + '.png');
+      await ctx.xboxApi.screenshot(ctx.xboxCfg || {}, shot);
+      record.screenshots.push(shot);
+    }
+    if (elapsed < runSeconds) await sleepFn((runSeconds - elapsed) * 1000);
+    await stopAndPull(ctx, probe, record);
+    record.ok = true;
+    record.steps.push('Logs und Resultdateien gesichert');
+  } catch (e) {
+    record.error = String((e && e.message) || e);
+    log(probe.tag + ': ' + record.error);
+  } finally {
+    if (record.launched && record.pfn && !record.logDir) {
+      try { await stopAndPull(ctx, probe, record); } catch (e) { record.logError = String((e && e.message) || e); }
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return record;
+}
+
+async function run(ctx, job, out) {
+  const result = { ok: false, probes: [] };
+  const persistDir = ctx.persistDir || __dirname;
+  const id = String(job.id || '');
+  const completedPath = path.join(persistDir, 'scuwpp-probes-completed.json');
+  if (id && fs.existsSync(completedPath)) {
+    try {
+      const completed = JSON.parse(fs.readFileSync(completedPath, 'utf8'));
+      if (completed.id === id) {
+        result.ok = true;
+        result.skipped = true;
+        result.probes = completed.probes || [];
+        out.steps.push('Probe-Auftrag ' + id + ' bereits abgeschlossen');
+        return result;
+      }
+    } catch (e) {
+      log('Completed-Marker unlesbar: ' + String((e && e.message) || e));
+    }
+  }
+  if (!Array.isArray(job.probes) || !job.probes.length) throw new Error('probes fehlt oder ist leer');
+  const releaseXbox = ctx.acquireXboxLock ? await ctx.acquireXboxLock('scuwpp-probes') : null;
+  try {
+    for (const probe of job.probes) {
+      const record = await runProbe(ctx, job.repo, probe);
+      result.probes.push(record);
+      out.steps.push(probe.tag + ': ' + (record.ok ? 'Automatischer Lauf abgeschlossen' : 'FEHLER: ' + record.error));
+    }
+    result.ok = result.probes.every(function (probe) { return probe.ok; });
+    result.finished = new Date().toISOString();
+    if (result.ok && id) {
+      fs.mkdirSync(persistDir, { recursive: true });
+      fs.writeFileSync(completedPath, JSON.stringify({ id: id, finished: result.finished, probes: result.probes }, null, 2));
+    }
+    return result;
+  } finally {
+    if (releaseXbox) releaseXbox();
+  }
+}
+
+module.exports = {
+  run: run,
+  runProbe: runProbe,
+  selectPackage: selectPackage,
+  compareVersions: compareVersions,
+  packageVersion: packageVersion,
+  releaseUrl: releaseUrl,
+  downloadFile: downloadFile,
+  downloadVerified: downloadVerified
+};

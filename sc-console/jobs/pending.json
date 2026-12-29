@@ -1,0 +1,45 @@
+{
+  "id": "scuwpp-spike4-b87a6b5-spike5-ab4e307",
+  "mode": "scuwpp-release-probes",
+  "name": "SCUWPP Spike 4 GL und Spike 5 Audio",
+  "repo": "BrookLP-hub/SCUWPP",
+  "probes": [
+    {
+      "tag": "spike4-b87a6b5",
+      "familyPrefix": "BrookLP-hub.SCUWPPGLProbe",
+      "runSeconds": 90,
+      "screenshotsAtSeconds": [20, 60],
+      "markerPrefix": "=== SCUWPP Spike 4 GL end:",
+      "resultFiles": ["scuwpp-gl-result.txt", "scuwpp-gl-extensions.txt"],
+      "framework": {
+        "asset": "Microsoft.VCLibs.140.00_14.0.33519.0_x64__8wekyb3d8bbwe.appx",
+        "familyPrefix": "Microsoft.VCLibs.140.00",
+        "minVersion": "14.0.33519.0",
+        "expectedSha256": "9c17b521f9d690a1f504da5108ed6eec5669eb3a8fd1331eef43e40d84e74283"
+      },
+      "msix": {
+        "asset": "SCUWPPGLProbe.msix",
+        "expectedSha256": "a7a3b613911d234513d129aa48bc113c287fc99852cae891f7c71c9a307ad771"
+      },
+      "cert": {
+        "asset": "SCUWPP-dev.cer",
+        "expectedSha256": "b4d9bad5129e4ea9c33fb9f793e723ce17973e83af148d485808e415afad4cd0"
+      }
+    },
+    {
+      "tag": "spike5-ab4e307",
+      "familyPrefix": "BrookLP-hub.SCUWPPAudioProbe",
+      "runSeconds": 30,
+      "markerPrefix": "=== SCUWPP Spike 5 audio end:",
+      "resultFiles": ["scuwpp-audio-result.txt", "openal-soft.log"],
+      "msix": {
+        "asset": "SCUWPPAudioProbe.msix",
+        "expectedSha256": "1bb08ab0b9c5266ccc49a55ff20bec23f5ef2dee7732a6ff463b158f5f4978e3"
+      },
+      "cert": {
+        "asset": "SCUWPP-dev.cer",
+        "expectedSha256": "b4d9bad5129e4ea9c33fb9f793e723ce17973e83af148d485808e415afad4cd0"
+      }
+    }
+  ]
+}

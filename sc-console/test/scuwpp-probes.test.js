@@ -1,0 +1,218 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const probes = require('../jobs/scuwpp-probes.js');
+
+function sha(content) {
+  return crypto.createHash('sha256').update(content).digest('hex');
+}
+
+function makeJob(tmp) {
+  return {
+    id: 'test-scuwpp-probes',
+    repo: 'BrookLP-hub/SCUWPP',
+    probes: [
+      {
+        tag: 'spike4-aaaaaaa',
+        familyPrefix: 'BrookLP-hub.SCUWPPGLProbe',
+        saveRoot: tmp,
+        runSeconds: 2,
+        screenshotsAtSeconds: [1],
+        markerPrefix: '=== SCUWPP Spike 4 GL end:',
+        resultFiles: ['scuwpp-gl-result.txt', 'scuwpp-gl-extensions.txt'],
+        framework: {
+          asset: 'Microsoft.VCLibs.appx',
+          familyPrefix: 'Microsoft.VCLibs.140.00',
+          minVersion: '14.0.33519.0',
+          expectedSha256: sha('framework')
+        },
+        msix: { asset: 'GL.msix', expectedSha256: sha('gl-msix') },
+        cert: { asset: 'dev.cer', expectedSha256: sha('cert') }
+      },
+      {
+        tag: 'spike5-bbbbbbb',
+        familyPrefix: 'BrookLP-hub.SCUWPPAudioProbe',
+        saveRoot: tmp,
+        runSeconds: 1,
+        markerPrefix: '=== SCUWPP Spike 5 audio end:',
+        resultFiles: ['scuwpp-audio-result.txt', 'openal-soft.log'],
+        msix: { asset: 'Audio.msix', expectedSha256: sha('audio-msix') },
+        cert: { asset: 'dev.cer', expectedSha256: sha('cert') }
+      }
+    ]
+  };
+}
+
+function makeHarness(tmp) {
+  const apps = [];
+  const calls = { downloads: [], install: [], launch: [], kill: [], pulls: [], results: [], shots: [], locks: [] };
+  let releases = 0;
+  function addApp(prefix, version) {
+    const family = prefix + '_khq91b3d51dba';
+    apps.push({ fullName: prefix + '_' + version + '_x64__khq91b3d51dba', familyName: family, rid: 'App' });
+  }
+  const xboxApi = {
+    listApps: async function () { return { apps: apps.slice() }; },
+    killApp: async function (cfg, pfn) { calls.kill.push(pfn); return { ok: true }; },
+    installAppx: async function (cfg, files) {
+      const names = files.map(function (file) { return path.basename(file); });
+      calls.install.push(names);
+      if (names[0] === 'Microsoft.VCLibs.appx') addApp('Microsoft.VCLibs.140.00', '14.0.33519.0');
+      if (names[0] === 'GL.msix') addApp('BrookLP-hub.SCUWPPGLProbe', '0.1.4.0');
+      if (names[0] === 'Audio.msix') addApp('BrookLP-hub.SCUWPPAudioProbe', '0.1.6.0');
+      return { ok: true, message: names[0] };
+    },
+    launchApp: async function (cfg, rid, family, pfn) {
+      calls.launch.push({ rid: rid, family: family, pfn: pfn });
+      return { ok: true };
+    },
+    screenshot: async function (cfg, out) {
+      calls.shots.push(out);
+      fs.writeFileSync(out, 'png');
+      return { ok: true };
+    },
+    pullLogs: async function (cfg, pfn) {
+      calls.pulls.push(pfn);
+      const dir = fs.mkdtempSync(path.join(tmp, 'logs-'));
+      const logPath = path.join(dir, 'scuwpp.log');
+      const marker = pfn.indexOf('GLProbe') >= 0 ?
+        '=== SCUWPP Spike 4 GL end: context=PASS basic=PASS input=CONNECTED frames=60 ===' :
+        '=== SCUWPP Spike 5 audio end: device=PASS backend=WASAPI context=PASS api=PASS audible=NOT_VERIFIED ===';
+      fs.writeFileSync(logPath, '19:00:00 ' + marker + '\n');
+      return { ok: true, dir: dir, files: [{ name: 'scuwpp.log', local: logPath, ok: true }], message: 'ok' };
+    },
+    readFileFull: async function (cfg, folder, pfn, sub, name, local) {
+      calls.results.push({ pfn: pfn, name: name });
+      let content = 'GL_CONTEXT=PASS\n';
+      if (name === 'scuwpp-gl-extensions.txt') content = 'GL_EXTENSIONS\n';
+      if (name === 'scuwpp-audio-result.txt') content = 'DEVICE=PASS\nBACKEND=WASAPI\n';
+      if (name === 'openal-soft.log') content = 'Added "wasapi" for playback\n';
+      fs.writeFileSync(local, content);
+      return { ok: true };
+    }
+  };
+  const ctx = {
+    persistDir: tmp,
+    xboxApi: xboxApi,
+    xboxCfg: {},
+    sleep: async function () {},
+    downloadFile: async function (url, dest) {
+      calls.downloads.push(url);
+      let content = 'cert';
+      if (url.indexOf('Microsoft.VCLibs') >= 0) content = 'framework';
+      if (url.indexOf('GL.msix') >= 0) content = 'gl-msix';
+      if (url.indexOf('Audio.msix') >= 0) content = 'audio-msix';
+      fs.writeFileSync(dest, content);
+    },
+    acquireXboxLock: async function (owner) {
+      calls.locks.push(owner);
+      return function () { releases++; };
+    }
+  };
+  return {
+    apps: apps,
+    calls: calls,
+    ctx: ctx,
+    addApp: addApp,
+    releases: function () { return releases; }
+  };
+}
+
+test('selectPackage filtert nach Familie und vergleicht Versionen numerisch', function () {
+  const apps = [
+    { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.39.0_x64__khq91b3d51dba', familyName: 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba' },
+    { fullName: 'BrookLP-hub.SCUWPPGLProbe_0.1.4.0_x64__khq91b3d51dba', familyName: 'BrookLP-hub.SCUWPPGLProbe_khq91b3d51dba' },
+    { fullName: 'BrookLP-hub.SCUWPPGLProbe_0.1.10.0_x64__khq91b3d51dba', familyName: 'BrookLP-hub.SCUWPPGLProbe_khq91b3d51dba' },
+    { fullName: 'BrookLP-hub.SCUWPPAudioProbe_0.1.6.0_x64__khq91b3d51dba', familyName: 'BrookLP-hub.SCUWPPAudioProbe_khq91b3d51dba' }
+  ];
+  assert.equal(probes.packageVersion(probes.selectPackage(apps, 'BrookLP-hub.SCUWPPGLProbe')), '0.1.10.0');
+  assert.equal(probes.selectPackage(apps, 'Microsoft.VCLibs.140.00'), null);
+  assert.ok(probes.compareVersions('14.0.33519.0', '14.0.9.0') > 0);
+});
+
+test('zwei Probes laufen seriell mit Framework, Screenshots, Logs und Wiederholungsschutz', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const out = { steps: [] };
+    const result = await probes.run(harness.ctx, job, out);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.probes.length, 2);
+    assert.ok(result.probes.every(function (probe) { return probe.ok; }));
+    assert.deepEqual(harness.calls.install, [
+      ['Microsoft.VCLibs.appx'],
+      ['GL.msix', 'dev.cer'],
+      ['Audio.msix', 'dev.cer']
+    ]);
+    assert.equal(harness.calls.launch.length, 2);
+    assert.match(harness.calls.launch[0].pfn, /SCUWPPGLProbe_0\.1\.4\.0/);
+    assert.match(harness.calls.launch[1].pfn, /SCUWPPAudioProbe_0\.1\.6\.0/);
+    assert.equal(harness.calls.shots.length, 1);
+    assert.ok(fs.existsSync(harness.calls.shots[0]));
+    assert.deepEqual(harness.calls.results.map(function (entry) { return entry.name; }), [
+      'scuwpp-gl-result.txt',
+      'scuwpp-gl-extensions.txt',
+      'scuwpp-audio-result.txt',
+      'openal-soft.log'
+    ]);
+    assert.match(result.probes[0].markers[0], /Spike 4 GL end/);
+    assert.match(result.probes[1].markers[0], /Spike 5 audio end/);
+    assert.deepEqual(harness.calls.locks, ['scuwpp-probes']);
+    assert.equal(harness.releases(), 1);
+    assert.ok(fs.existsSync(path.join(tmp, 'scuwpp-probes-completed.json')));
+
+    const installCount = harness.calls.install.length;
+    const launchCount = harness.calls.launch.length;
+    const repeated = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(repeated.ok, true);
+    assert.equal(repeated.skipped, true);
+    assert.equal(harness.calls.install.length, installCount);
+    assert.equal(harness.calls.launch.length, launchCount);
+    assert.equal(harness.releases(), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('vorhandenes Framework wird nicht erneut installiert', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    harness.addApp('Microsoft.VCLibs.140.00', '14.0.33519.0');
+    const job = makeJob(tmp);
+    job.id = 'test-framework-present';
+    job.probes = [job.probes[0]];
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.probes[0].framework.skipped, true);
+    assert.deepEqual(harness.calls.install, [['GL.msix', 'dev.cer']]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Hash-Fehler blockiert die Installation und gibt den Lock frei', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    job.id = 'test-hash-mismatch';
+    job.probes = [job.probes[1]];
+    job.probes[0].msix.expectedSha256 = sha('anderer-Inhalt');
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, false);
+    assert.match(result.probes[0].error, /HASH-STIMMT-NICHT/);
+    assert.equal(harness.calls.install.length, 0);
+    assert.equal(harness.calls.launch.length, 0);
+    assert.equal(harness.releases(), 1);
+    assert.equal(fs.existsSync(path.join(tmp, 'scuwpp-probes-completed.json')), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
