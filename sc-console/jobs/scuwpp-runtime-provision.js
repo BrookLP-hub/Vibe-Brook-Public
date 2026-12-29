@@ -207,6 +207,8 @@ module.exports = {
   runtimeUrl: runtimeUrl,
   validateRuntimeFile: validateRuntimeFile,
   applyPollMinutes: applyPollMinutes,
+  appIdentity: appIdentity,
+  writeResult: writeResult,
   RUNTIME_PIN: RUNTIME_PIN,
   RUNTIME_FILES: RUNTIME_FILES,
   DEFAULT_FAMILY_PREFIX: DEFAULT_FAMILY_PREFIX

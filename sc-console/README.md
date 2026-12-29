@@ -135,6 +135,12 @@ die Autoloop.
   Probe**-Pakets. Die aktuelle Renderer-Probe bootet damit noch kein ROM; der
   Unpacker-/Boot-Integrationsschritt bleibt ein separater Meilenstein.
 
+## Vollständige SCUWPP-Spielruntime und Discs
+
+- Der Einmaljobmodus `scuwpp-game-runtime-provision` lädt das Archiv des gepinnten Desktop-Stands und extrahiert ausschließlich `gfx`, `lang`, `patches` und `mods`. Ein SHA-256-Root über alle 433 sortierten Pfade und Dateiinhalte muss exakt `b7b7152a051c694b29fc4440ddcd7c77ce575f8b51e1c666505eb7fb2e194e17` ergeben; jede Datei wird nach dem Push zusätzlich von der Xbox zurückgelesen und einzeln verglichen.
+- `discImages` akzeptiert ausschließlich BIN-Dateien unter `/storage/emulated/0/Documents/Severed Chains/ISOs`. Jede Quelle wird gestreamt und gehasht, die Zielgröße auf der Xbox geprüft und erst danach die nächste Disc übertragen. Die Disc-Hashes bleiben im Phone-Ergebnis und werden nicht ins Git committed. Der echte Unpacker muss anschließend Lesbarkeit und Disc-IDs bestätigen.
+- Erst nach erfolgreicher Runtime- und Disc-Bereitstellung schreibt der Job `LocalState\scuwpp-probe-mode.txt` mit `boot`. Die Job-ID verhindert eine Wiederholung der großen Übertragung bei späteren Redeploys. ROMs, extrahierte Spiel-Assets und Runtime-Dateien sind nicht Bestandteil des Repositories oder MSIX.
+
 ## Setup (Homedroid-Dashboard)
 
 - Repository: `https://github.com/BrookLP-hub/Vibe-Brook-Public`
