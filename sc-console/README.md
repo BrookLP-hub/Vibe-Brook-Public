@@ -63,11 +63,12 @@ stabil und familietauglich bleiben soll.
   im Auftrag gepinnten SHA-256-Werte geprüft; der vorhandene FIFO-Xbox-Lock
   wird für die gesamte Folge gehalten.
 - Der erste Auftrag installierte `spike4-b87a6b5` und `spike5-ab4e307`; der
-  aktuelle Retry enthält nur noch Spike 4 und schließt vorher ausschließlich
-  die ausdrücklich freigegebene Dev-Home-Paket-ID über `killPackageFullNames`.
-  Für Spike 4 wird VCLibs nur bei fehlender oder älterer Version zuerst installiert. Screenshots sind nach 20
-  und 60 Sekunden vorgesehen; Spike 5 lief 30 Sekunden. Framework-Fehler
-  enthalten jetzt die volle Microsoft-Meldung und die laufenden Apps.
+  aktuelle Retry enthält nur noch Spike 4 und schließt keine Apps. Bei
+  `0x80073D02` wird das Framework als bereits in Benutzung protokolliert und
+  sein Redeploy übersprungen. Die Registrierung des GL-Hauptpakets entscheidet
+  anschließend über die Installation. Screenshots sind nach 20 und 60 Sekunden
+  vorgesehen; Spike 5 lief 30 Sekunden. Andere Framework-Fehler enthalten die
+  volle Microsoft-Meldung und die laufenden Apps.
 - Ergebnisse liegen in `jobs/result.json`, die Logs und Screenshots unter
   `/storage/emulated/0/XboxLogs`. Ein erfolgreich abgeschlossener Job wird in
   `scuwpp-probes-completed.json` im persistenten Verzeichnis vermerkt und bei
