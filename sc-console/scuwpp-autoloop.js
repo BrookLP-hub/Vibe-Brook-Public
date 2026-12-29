@@ -103,6 +103,11 @@ function shaFromTag(tag) {
   return m ? m[1].toLowerCase() : '';
 }
 
+function nextPollDelay(state, result) {
+  if (result && result.skipped && result.busy) return 15000;
+  return Math.max(1, Number(state && state.pollMinutes) || 5) * 60000;
+}
+
 module.exports = function createScuwppAutoloop(ctx) {
   const persistDir = ctx.persistDir || __dirname;
   const xbox = ctx.xboxApi;
@@ -257,22 +262,24 @@ module.exports = function createScuwppAutoloop(ctx) {
         lines.push('Log-Pull fehlgeschlagen: ' + ((e && e.message) || e));
       }
 
-      // spike1-result.txt explizit nachziehen (kein .log-Suffix, wird von
-      // pullLogs nicht erfasst)
       if (pulled && pulled.dir) {
-        try {
-          const resultLocal = path.join(pulled.dir, 'spike1-result.txt');
-          await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, '', 'spike1-result.txt', resultLocal);
-          lines.push('spike1-result.txt gesichert.');
-          if (pulled.files) pulled.files.push({ name: 'spike1-result.txt', sub: 'LocalState', local: resultLocal, ok: true });
-        } catch (e) {
-          lines.push('spike1-result.txt nicht gefunden (JVM evtl. nicht gestartet): ' + String((e && e.message) || e).slice(0, 120));
+        for (const resultName of ['spike1-result.txt', 'scuwpp-engine-result.txt', 'scuwpp-native-result.txt']) {
+          try {
+            const resultLocal = path.join(pulled.dir, resultName);
+            await xbox.readFileFull(xboxCfg(), 'LocalAppData', pfn, '', resultName, resultLocal);
+            lines.push(resultName + ' gesichert.');
+            if (pulled.files) pulled.files.push({ name: resultName, sub: 'LocalState', local: resultLocal, ok: true });
+          } catch (e) {
+            lines.push(resultName + ' nicht gefunden (JVM evtl. nicht gestartet): ' + String((e && e.message) || e).slice(0, 120));
+          }
         }
       }
 
       // Kurze Analyse der scuwpp.log fuer die Telegram-Zusammenfassung
       let wxResult = '';
       let jvmResult = '';
+      let engineResult = '';
+      let nativeResult = '';
       const scuwppLog = pulled && pulled.files && pulled.files.find(function (f) { return f.ok && /scuwpp\.log/i.test(f.name); });
       if (scuwppLog && scuwppLog.local) {
         try {
@@ -283,16 +290,28 @@ module.exports = function createScuwppAutoloop(ctx) {
           if (jvm) jvmResult = (jvm[1] || jvm[2]).slice(0, 120);
           const end = /=== SCUWPP Spike 1 end: (.+) ===/.exec(t);
           if (end) lines.push('Ergebnis: ' + end[1]);
+          const spike2 = /=== SCUWPP Spike 2 end: wx=(PASS|FAIL) jit=(PASS|FAIL) engine=(PASS|FAIL)/.exec(t);
+          if (spike2) {
+            wxResult = 'W^X: ' + spike2[1];
+            jvmResult = spike2[2];
+            engineResult = 'Engine: ' + spike2[3];
+            lines.push('Spike 2: jit=' + spike2[2] + ' engine=' + spike2[3]);
+          }
+          const spike3 = /=== SCUWPP Spike 3 end: d3d=(PASS|FAIL|NOT_TESTED) input=(PASS|FAIL|CONNECTED|NOT_TESTED) gamepads=(\d+) frames=(\d+)/.exec(t);
+          if (spike3) {
+            nativeResult = 'Native: d3d=' + spike3[1] + ' input=' + spike3[2] + ' gamepads=' + spike3[3] + ' frames=' + spike3[4];
+            lines.push(nativeResult);
+          }
         } catch (e) { /* Analyse optional */ }
       }
 
       state.completedSha = rel.sha;
-      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true };
+      state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true, engine: engineResult || 'UNKNOWN', native: nativeResult || 'UNKNOWN' };
       writeState(state);
 
       const elapsed = Math.round((Date.now() - t0) / 1000);
       lines.push('Runde fertig in ' + elapsed + 's.');
-      const summary = lines.join('\n') + (wxResult ? '\n' + wxResult : '') + (jvmResult ? '\nJVM: ' + jvmResult : '');
+      const summary = lines.join('\n') + (wxResult ? '\n' + wxResult : '') + (jvmResult ? '\nJVM: ' + jvmResult : '') + (engineResult ? '\n' + engineResult : '');
       return { ok: true, lines: lines, summary: summary, pulled: pulled };
     } catch (err) {
       const msg = String((err && err.message) || err);
@@ -320,11 +339,12 @@ module.exports = function createScuwppAutoloop(ctx) {
     if (pollTimer) clearTimeout(pollTimer);
     pollTimer = setTimeout(async function () {
       const state = readState();
+      let res = null;
       if (state.enabled && !running) {
-        const res = await runRound('auto');
+        res = await runRound('auto');
         if (!res.skipped) await notifyRound('auto', res);
       }
-      schedulePoll(Math.max(1, Number(readState().pollMinutes) || 5) * 60000);
+      schedulePoll(nextPollDelay(readState(), res));
     }, Math.max(0, Number(delayMs) || 0));
     if (pollTimer.unref) pollTimer.unref();
   }
@@ -374,3 +394,4 @@ module.exports = function createScuwppAutoloop(ctx) {
 module.exports.selectScuwppApp = selectScuwppApp;
 module.exports.scuwppAppId = scuwppAppId;
 module.exports.shaFromTag = shaFromTag;
+module.exports.nextPollDelay = nextPollDelay;
