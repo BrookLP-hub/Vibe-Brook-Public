@@ -61,7 +61,7 @@ stabil und familietauglich bleiben soll.
 - Beobachtet nicht-draft Releases `spike4-<sha>` in `BrookLP-hub/SCUWPP` und
   wählt das jüngste Release unabhängig von der GitHub-API-Reihenfolge. Nach dem
   Start läuft die erste Prüfung nach 30 Sekunden, danach standardmäßig alle
-  fünf Minuten. Für neue Releases ist kein manuell gepinntes
+  eine Minute. Für neue Releases ist kein manuell gepinntes
   `jobs/pending.json` nötig.
 - Die GitHub-Asset-Angabe `digest: sha256:...` ist Pflicht für VCLibs, MSIX und
   Zertifikat. Der vorhandene Probe-Runner hasht jeden Download zusätzlich und
@@ -76,6 +76,14 @@ stabil und familietauglich bleiben soll.
   protokolliert; spätere Screenshot-Termine, die volle Laufzeit sowie Log- und
   Ergebnisdatei-Pull laufen weiter. Installations-, Start-, Log-Pull-,
   fehlende Ergebnisdatei- und Finalmarkerfehler bleiben fatal.
+- Vor dem Start werden nur die regenerierbaren Probe-Ergebnisdateien der
+  Ziel-App entfernt, damit kein alter Fehler als aktueller Befund gelesen wird.
+  Während des Laufs wird die erste Ergebnisdatei alle zwei Sekunden gelesen.
+  Terminale Java-Marker wie `SCUWPP-RENDER-FAIL` oder `SCUWPP-SDL-HOST-FAIL`
+  brechen den Lauf sofort ab: Nur die Ziel-App wird beendet, Logs und
+  Ergebnisdateien werden sofort gezogen und die tatsächliche Java-Ursache
+  bleibt im Status erhalten. Nichtfatale Diagnosen wie
+  `SCUWPP-RENDER-READBACK-FAIL` lösen diesen Frühabbruch nicht aus.
 - Der FIFO-Xbox-Lock wird für die gesamte Runde gehalten und in allen Fehlerpfaden
   freigegeben. Ein erfolgreicher Tag wird in `scuwpp-probe-autoloop.json`
   gespeichert und automatisch nicht erneut deployed. Ein fehlender Finalmarker
@@ -97,6 +105,35 @@ stabil und familietauglich bleiben soll.
 Der allgemeine Einmaljobmodus `scuwpp-release-probes` bleibt für die Migration
 und explizite Sonderfälle erhalten; neue reguläre Spike-4-Builds laufen über
 die Autoloop.
+
+## SCUWPP-Runtime-Provisionierung
+
+- Der Einmaljobmodus `scuwpp-runtime-provision` inventarisiert alle live
+  installierten SCUWPP-Pakete und wählt standardmäßig ausschließlich
+  `BrookLP-hub.SCUWPPGLProbe` (**SCUWPP GL Probe**) aus. `LocalState` ist pro
+  Paket getrennt; **SCUWPP Probe**, **SCUWPP Spike 1** und **SCUWPP Audio
+  Probe** sind keine Ziele für Renderer-Dateien oder Disc-Images.
+- Der Job lädt zur Laufzeit genau 15 Dateien (zwei Fonts und 13 Desktop-Shader)
+  aus dem gepinnten Severed-Chains-Stand `f69e89944bf299c98938e96949c3c6f362853d94`.
+  Jede Datei wird vor dem Push und nach der Rücklesung von der Xbox per SHA-256
+  geprüft. Die Dateien landen ausschließlich im Xbox-`LocalState\gfx`; weder
+  Repo noch MSIX enthalten diese Assets.
+- Das Ergebnis liegt unter
+  `/storage/emulated/0/sc-console/scuwpp-runtime-provision-result.json` und
+  enthält Paketinventar, Zielpaket, Listings und Prüfstatus. Eine erfolgreiche
+  Job-`id` wird bei einem späteren Redeploy übersprungen. `pollMinutes` kann
+  für den Probe-Autoloop gesetzt werden, ohne dessen übrige Einstellungen zu
+  verändern. `resetProbeRetries: true` setzt nach erfolgreicher Provisionierung
+  nur `retries` und `lastFailedTag` zurück, damit der aktuelle Tag erneut
+  laufen darf; `completedTag` und die Aktivierung bleiben unverändert.
+- Die Android-APK ist kein verlässlicher Ersatz für diesen Desktop-Stand:
+  `MainActivity.extractAssets()` entpackt nach app-privatem `filesDir`, nicht
+  in öffentliche Dokumente. Zehn der 15 Dateien sind byte-identisch, fünf
+  Shader sind Android-spezifisch verändert; zusätzlich verwendet Android
+  separate GLES-`.gles`-Assets.
+- Disc-Images gehören ebenfalls nur in das `LocalState\isos` desselben **GL
+  Probe**-Pakets. Die aktuelle Renderer-Probe bootet damit noch kein ROM; der
+  Unpacker-/Boot-Integrationsschritt bleibt ein separater Meilenstein.
 
 ## Setup (Homedroid-Dashboard)
 

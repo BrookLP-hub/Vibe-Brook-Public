@@ -106,6 +106,56 @@ async function listApps(ctx) {
   return (res && res.apps) || [];
 }
 
+const TERMINAL_FAILURE_MARKERS = [
+  'SCUWPP-RENDER-FAIL',
+  'SCUWPP-ENGINE-SDL-FAIL',
+  'SCUWPP-ENGINE-FAIL',
+  'SCUWPP-SDL-HOST-FAIL',
+  'SCUWPP-SDL-JAVA-FAIL',
+  'SCUWPP-AUDIO-FAIL'
+];
+
+function findTerminalFailure(text, markers) {
+  const expected = Array.isArray(markers) && markers.length ? markers : TERMINAL_FAILURE_MARKERS;
+  const lines = String(text || '').split(/\r?\n/);
+  for (const line of lines) {
+    if (expected.some(function (marker) { return line.indexOf(String(marker)) >= 0; })) {
+      return line.trim().slice(0, 1200);
+    }
+  }
+  return '';
+}
+
+async function pollTerminalFailure(ctx, probe, record) {
+  if (typeof ctx.xboxApi.readFile !== 'function') return null;
+  const files = Array.isArray(probe.failureFiles) && probe.failureFiles.length ? probe.failureFiles : (probe.resultFiles || []).slice(0, 1);
+  for (const name of files) {
+    try {
+      const result = await ctx.xboxApi.readFile(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', name);
+      const line = findTerminalFailure(String((result && result.content) || ''), probe.failureMarkers);
+      if (line) return { file: name, line: line };
+    } catch (e) {}
+  }
+  return null;
+}
+
+async function clearPreviousResults(ctx, probe, record) {
+  if (typeof ctx.xboxApi.deleteFile !== 'function') return;
+  let deleted = 0;
+  for (const name of probe.resultFiles || []) {
+    try {
+      await ctx.xboxApi.deleteFile(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', name);
+      deleted += 1;
+    } catch (e) {
+      const message = String((e && e.message) || e);
+      if (!/HTTP 404|not found|nicht gefunden/i.test(message)) {
+        throw new Error('Alte Ergebnisdatei nicht entfernbar: ' + name + ': ' + message);
+      }
+    }
+  }
+  if (deleted) record.steps.push('Alte Probe-Ergebnisdateien entfernt: ' + deleted);
+}
+
 async function stopAndPull(ctx, probe, record) {
   const sleepFn = ctx.sleep || sleep;
   try { await ctx.xboxApi.killApp(ctx.xboxCfg || {}, record.pfn); } catch (e) {}
@@ -128,12 +178,13 @@ async function stopAndPull(ctx, probe, record) {
   const logFile = (pulled.files || []).find(function (f) { return f && f.ok && /scuwpp\.log/i.test(f.name || ''); });
   const logPath = logFile && logFile.local ? logFile.local : path.join(pulled.dir, 'scuwpp.log');
   const text = fs.readFileSync(logPath, 'utf8');
-  record.markers = text.split(/\r?\n/).filter(function (line) {
+  const finalMarkers = text.split(/\r?\n/).filter(function (line) {
     return line.indexOf(String(probe.markerPrefix || '=== SCUWPP Spike')) >= 0;
   }).slice(-20);
+  record.markers = Array.from(new Set((record.markers || []).concat(finalMarkers))).slice(-20);
   const missing = Object.keys(record.resultFiles).filter(function (name) { return record.resultFiles[name].error; });
   if (missing.length) throw new Error('Resultdateien fehlen: ' + missing.join(', '));
-  if (!record.markers.length) throw new Error('Finaler Probe-Marker fehlt: ' + probe.markerPrefix);
+  if (!finalMarkers.length && !record.terminalFailure) throw new Error('Finaler Probe-Marker fehlt: ' + probe.markerPrefix);
 }
 
 async function runProbe(ctx, repo, probe) {
@@ -208,17 +259,34 @@ async function runProbe(ctx, repo, probe) {
     record.pfn = app.fullName;
     record.family = app.familyName || probe.familyPrefix;
     record.version = packageVersion(app);
+    await clearPreviousResults(ctx, probe, record);
     await ctx.xboxApi.launchApp(ctx.xboxCfg || {}, appId(app, record.family), record.family, record.pfn);
     record.launched = true;
     record.steps.push('App gestartet');
 
     const shots = (probe.screenshotsAtSeconds || []).map(Number).sort(function (a, b) { return a - b; });
+    let previousShot = 0;
+    for (const at of shots) {
+      if (!Number.isFinite(at) || at <= previousShot || at > runSeconds) throw new Error('Screenshot-Zeitpunkt ungueltig: ' + at);
+      previousShot = at;
+    }
+    const failurePollSeconds = Number(probe.failurePollSeconds === undefined ? 2 : probe.failurePollSeconds);
+    if (!Number.isFinite(failurePollSeconds) || failurePollSeconds <= 0 || failurePollSeconds > 30) throw new Error('failurePollSeconds ungueltig');
     let elapsed = 0;
+    let terminal = null;
+    const waitAndPoll = async function (seconds) {
+      const target = elapsed + seconds;
+      while (elapsed < target && !terminal) {
+        const step = Math.min(failurePollSeconds, target - elapsed);
+        await sleepFn(step * 1000);
+        elapsed += step;
+        terminal = await pollTerminalFailure(ctx, probe, record);
+      }
+    };
     fs.mkdirSync(record.saveRoot, { recursive: true });
     for (const at of shots) {
-      if (!Number.isFinite(at) || at <= elapsed || at > runSeconds) throw new Error('Screenshot-Zeitpunkt ungueltig: ' + at);
-      await sleepFn((at - elapsed) * 1000);
-      elapsed = at;
+      await waitAndPoll(at - elapsed);
+      if (terminal) break;
       const shot = path.join(record.saveRoot, 'scuwpp-' + probe.tag + '-' + Date.now() + '.png');
       try {
         await ctx.xboxApi.screenshot(ctx.xboxCfg || {}, shot);
@@ -230,7 +298,20 @@ async function runProbe(ctx, repo, probe) {
         log(probe.tag + ': Screenshot bei ' + at + 's fehlgeschlagen: ' + error);
       }
     }
-    if (elapsed < runSeconds) await sleepFn((runSeconds - elapsed) * 1000);
+    if (!terminal && elapsed < runSeconds) await waitAndPoll(runSeconds - elapsed);
+    if (terminal) {
+      record.terminalFailure = terminal;
+      record.markers = [terminal.line];
+      record.error = 'Java-Probe vorzeitig beendet in ' + terminal.file + ': ' + terminal.line;
+      record.steps.push(record.error);
+      try {
+        await stopAndPull(ctx, probe, record);
+      } catch (e) {
+        record.logError = String((e && e.message) || e);
+        record.error += '; Log-Pull: ' + record.logError;
+      }
+      return record;
+    }
     await stopAndPull(ctx, probe, record);
     record.ok = true;
     record.steps.push('Logs und Resultdateien gesichert');
@@ -298,5 +379,9 @@ module.exports = {
   packageVersion: packageVersion,
   releaseUrl: releaseUrl,
   downloadFile: downloadFile,
-  downloadVerified: downloadVerified
+  downloadVerified: downloadVerified,
+  findTerminalFailure: findTerminalFailure,
+  pollTerminalFailure: pollTerminalFailure,
+  clearPreviousResults: clearPreviousResults,
+  TERMINAL_FAILURE_MARKERS: TERMINAL_FAILURE_MARKERS
 };

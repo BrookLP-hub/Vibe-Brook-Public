@@ -50,7 +50,7 @@ function makeJob(tmp) {
 
 function makeHarness(tmp) {
   const apps = [];
-  const calls = { downloads: [], install: [], launch: [], kill: [], pulls: [], results: [], shots: [], sleeps: [], locks: [] };
+  const calls = { downloads: [], install: [], launch: [], kill: [], pulls: [], results: [], shots: [], sleeps: [], locks: [], deletes: [] };
   let releases = 0;
   function addApp(prefix, version) {
     const family = prefix + '_khq91b3d51dba';
@@ -59,6 +59,7 @@ function makeHarness(tmp) {
   const xboxApi = {
     listApps: async function () { return { apps: apps.slice() }; },
     killApp: async function (cfg, pfn) { calls.kill.push(pfn); return { ok: true }; },
+    deleteFile: async function (cfg, folder, pfn, sub, name) { calls.deletes.push({ pfn: pfn, name: name }); return { ok: true }; },
     installAppx: async function (cfg, files) {
       const names = files.map(function (file) { return path.basename(file); });
       calls.install.push(names);
@@ -331,6 +332,7 @@ test('Screenshot-Fehler sind nicht fatal und der volle Zeitplan läuft weiter', 
     const probe = job.probes[0];
     probe.runSeconds = 3;
     probe.screenshotsAtSeconds = [1, 2];
+    harness.ctx.xboxApi.readFile = async function () { return { content: 'SCUWPP-RENDER-START\n' }; };
     let attempts = 0;
     harness.ctx.xboxApi.screenshot = async function (cfg, out) {
       harness.calls.shots.push(out);
@@ -446,5 +448,38 @@ test('Log-Pull-, Ergebnisdatei- und Finalmarkerfehler bleiben fatal', async func
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  }
+});
+
+test('Terminalmarker unterscheiden echte Java-Fehler von nichtfatalen Diagnosen', function () {
+  assert.equal(probes.findTerminalFailure('SCUWPP-RENDER-READBACK-FAIL pixel\nSCUWPP-RENDER-START\n'), '');
+  assert.match(probes.findTerminalFailure('SCUWPP-SDL-HOST-FAIL JNI_CreateJavaVM rc=1\n'), /JNI_CreateJavaVM rc=1/);
+});
+
+test('terminaler Java-Fehler bricht den Lauf sofort ab und bleibt die Fehlerursache', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    probe.runSeconds = 90;
+    probe.screenshotsAtSeconds = [20, 60];
+    probe.failurePollSeconds = 2;
+    harness.ctx.xboxApi.readFile = async function () {
+      return { content: 'SCUWPP-RENDER-START\nSCUWPP-RENDER-FAIL java.lang.RuntimeException: java.nio.file.NoSuchFileException: gfx\\shaders\\simple.fsh\n' };
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, false, JSON.stringify(record));
+    assert.match(record.error, /vorzeitig beendet/);
+    assert.ok(record.error.includes('NoSuchFileException: gfx\\shaders\\simple.fsh'));
+    assert.equal(record.terminalFailure.file, 'scuwpp-gl-result.txt');
+    assert.match(record.markers[0], /SCUWPP-RENDER-FAIL/);
+    assert.deepEqual(harness.calls.sleeps, [2000, 5000]);
+    assert.equal(harness.calls.shots.length, 0);
+    assert.equal(harness.calls.pulls.length, 1);
+    assert.deepEqual(harness.calls.deletes.map(function (entry) { return entry.name; }), ['scuwpp-gl-result.txt', 'scuwpp-gl-extensions.txt']);
+    assert.equal(record.logError, undefined);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
