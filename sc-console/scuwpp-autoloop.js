@@ -188,6 +188,7 @@ module.exports = function createScuwppAutoloop(ctx) {
   let pollTimer = null;
   async function runRound(reason) {
     if (running) return { ok: false, error: 'Es laeuft bereits eine Runde' };
+    if (ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, lines: ['SCUWPP-Runde ' + reason + ': Xbox wird vom Tiramisu-Autoloop verwendet.'] };
     running = true;
     const t0 = Date.now();
     let state = readState();

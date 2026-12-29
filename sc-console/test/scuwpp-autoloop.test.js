@@ -90,6 +90,27 @@ test('Status liefert Defaults (enabled=true)', () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+test('Belegte Xbox verhindert einen parallelen SCUWPP-Lauf', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
+  const api = mod({
+    persistDir: tmpDir,
+    initialPollDelayMs: 3600000,
+    isXboxBusy: () => true,
+    xboxApi: { listApps: async () => { throw new Error('Xbox-Zugriff nicht erwartet'); } },
+    xboxCfg: {},
+    botCfg: {}
+  });
+  try {
+    const res = await api.runRound('auto');
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.skipped, true);
+    assert.strictEqual(res.busy, true);
+  } finally {
+    api.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('Manueller Lauf holt Logs ohne Same-SHA-Reinstall, Auto-Lauf skippt', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
   const logDir = path.join(tmpDir, 'logs');

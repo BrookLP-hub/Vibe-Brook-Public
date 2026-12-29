@@ -453,6 +453,7 @@ module.exports = function start(ctx) {
   let running = false;
   async function runRound(reason) {
     if (running) return { ok: false, error: 'Es laeuft bereits eine Runde' };
+    if (ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, summary: 'SC-Runde uebersprungen: Xbox wird vom SCUWPP-Autoloop verwendet.' };
     running = true;
     const t0 = Date.now();
     let state = readState();
@@ -928,7 +929,7 @@ module.exports = function start(ctx) {
         if (!state.installedVersion || cmpVersion(version, state.installedVersion) > 0) {
           log('Neues Release entdeckt: ' + rel.tag + ' (installiert: v' + state.installedVersion + ')');
           const res = await runRound('Automatik, ' + rel.tag);
-          await notifyRound('Automatik', res);
+          if (!res.skipped) await notifyRound('Automatik', res);
         }
       } catch (err) {
         log('Poll/Runde fehlgeschlagen: ' + ((err && err.message) || err));

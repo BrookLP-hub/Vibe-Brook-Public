@@ -414,7 +414,8 @@ function startAutoloop() {
       persistDir: path.dirname(CONFIG_PATH),
       xboxApi: xboxApi,
       xboxCfg: XBOX_CFG,
-      botCfg: BOT_CFG
+      botCfg: BOT_CFG,
+      isXboxBusy: function () { return Boolean(scuwppAutoloopApi && scuwppAutoloopApi.status().running); }
     });
   } catch (err) {
     log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
@@ -426,7 +427,8 @@ function startScuwppAutoloop() {
       persistDir: path.dirname(CONFIG_PATH),
       xboxApi: xboxApi,
       xboxCfg: XBOX_CFG,
-      botCfg: BOT_CFG
+      botCfg: BOT_CFG,
+      isXboxBusy: function () { return Boolean(autoloopApi && autoloopApi.status().running); }
     });
     log('SCUWPP-Autoloop initialisiert.');
   } catch (err) {

@@ -52,8 +52,9 @@ stabil und familietauglich bleiben soll.
 - Status: `GET /api/scuwpp/status`; manueller Lauf: `POST /api/scuwpp/run`;
   Einstellungen: `POST /api/scuwpp/settings`.
 - Die Initialisierung läuft unabhängig vom Tiramisu-Autoloop und von alten
-  Einmaljobs. Der Loop ist standardmäßig aktiviert und kann über die API
-  deaktiviert werden.
+  Einmaljobs. Die beiden Loops sperren sich gegenseitig, damit nie zwei Runden
+  gleichzeitig dieselbe Xbox steuern. Der SCUWPP-Loop ist standardmäßig
+  aktiviert und kann über die API deaktiviert werden.
 
 ## Setup (Homedroid-Dashboard)
 
