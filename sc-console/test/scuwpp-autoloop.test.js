@@ -95,7 +95,7 @@ test('Manueller Lauf holt Logs ohne Same-SHA-Reinstall, Auto-Lauf skippt', async
   const logDir = path.join(tmpDir, 'logs');
   fs.mkdirSync(logDir);
   const logFile = path.join(logDir, 'scuwpp.log');
-  fs.writeFileSync(logFile, '[wx] probe result: PASS\n[jvm] LoadPackagedLibrary FAILED gle=126\n=== SCUWPP Spike 1 end: wx=PASS java=FAIL ===\n');
+  fs.writeFileSync(logFile, '[wx] probe result: PASS\n[dll] VCRUNTIME140_1 absolute FAILED gle=126 line=120\n[jvm] All jvm.dll load attempts failed. Likely causes:\n=== SCUWPP Spike 1 end: wx=PASS java=FAIL ===\n');
   fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: '3a0e804', runSeconds: 1 }));
   const family = 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba';
   const app = { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.1.0_x64__khq91b3d51dba', familyName: family, rid: 'App' };
@@ -127,7 +127,7 @@ test('Manueller Lauf holt Logs ohne Same-SHA-Reinstall, Auto-Lauf skippt', async
     assert.strictEqual(calls.pull, 1);
     assert.deepStrictEqual(calls.launch, [{ rid: family + '!App', family, pfn: app.fullName }]);
     assert.match(manual.summary, /W\^X: PASS/);
-    assert.match(manual.summary, /JVM: LoadPackagedLibrary FAILED gle=126/);
+    assert.match(manual.summary, /JVM: VCRUNTIME140_1 absolute FAILED gle=126/);
   } finally {
     api.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });

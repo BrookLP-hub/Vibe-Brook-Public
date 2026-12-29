@@ -276,8 +276,8 @@ module.exports = function createScuwppAutoloop(ctx) {
           const t = fs.readFileSync(scuwppLog.local, 'utf8');
           const wx = /\[wx\] probe result: (PASS|FAIL)/.exec(t);
           if (wx) wxResult = 'W^X: ' + wx[1];
-          const jvm = /\[jvm\] (JitTest\.main returned cleanly|LoadPackagedLibrary FAILED[^\r\n]*|JNI_CreateJavaVM FAILED[^\r\n]*)/.exec(t);
-          if (jvm) jvmResult = jvm[1].slice(0, 120);
+          const jvm = /\[jvm\] (JitTest\.main returned cleanly|LoadPackagedLibrary FAILED[^\r\n]*|JNI_CreateJavaVM FAILED[^\r\n]*|All jvm\.dll load attempts failed[^\r\n]*)|\[dll\] ((?:jvm\.dll|VCRUNTIME140(?:_1)?|MSVCP140) (?:relative|absolute) FAILED[^\r\n]*)/.exec(t);
+          if (jvm) jvmResult = (jvm[1] || jvm[2]).slice(0, 120);
           const end = /=== SCUWPP Spike 1 end: (.+) ===/.exec(t);
           if (end) lines.push('Ergebnis: ' + end[1]);
         } catch (e) { /* Analyse optional */ }
