@@ -68,16 +68,20 @@ stabil und familietauglich bleiben soll.
   bricht bei einer Abweichung vor der Installation ab.
 - Installation, D02-Framework-Skip, Hauptpaket-Prüfung, Start, Screenshots nach
   20/60 Sekunden und Log-Pull werden aus `jobs/scuwpp-probes.js` wiederverwendet.
-  Nach 90 Sekunden werden `scuwpp.log`, `scuwpp-gl-result.txt` und
-  `scuwpp-gl-extensions.txt` unter `/storage/emulated/0/XboxLogs` gesichert.
-  Nur die jeweilige Ziel-App darf beendet werden.
+  Nach 90 Sekunden werden `scuwpp.log`, `scuwpp-gl-result.txt`,
+  `scuwpp-gl-extensions.txt` und das ebenfalls im LocalState liegende
+  `stderr.log` unter `/storage/emulated/0/XboxLogs` gesichert. Nur die
+  jeweilige Ziel-App darf beendet werden.
 - Der FIFO-Xbox-Lock wird für die gesamte Runde gehalten und in allen Fehlerpfaden
   freigegeben. Ein erfolgreicher Tag wird in `scuwpp-probe-autoloop.json`
   gespeichert und automatisch nicht erneut deployed. Ein fehlender Finalmarker
-  zählt als Fehler; nach drei Fehlversuchen stoppt die Loop.
-- Ein erfolgreicher bestehender Einmaljob wird über
-  `scuwpp-probes-completed.json` als completed übernommen. Dadurch dient der
-  aktuell vorbereitete Job nur der Migration und installiert nicht doppelt.
+  zählt als Fehler. Nach drei Fehlversuchen pausiert nur dieser Tag über
+  `lastFailedTag + retries`; ein neuer Tag setzt den Zähler auf 0 und startet
+  automatisch. Manuelles Deaktivieren über die API bleibt davon unberührt.
+- Ein erfolgreicher älterer Einmaljob wird über
+  `scuwpp-probes-completed.json` als completed übernommen. Die veraltete
+  `jobs/pending.json` wurde entfernt, damit ein Redeploy nicht wieder einen
+  alten Tag installiert.
 - Status: `GET /api/scuwpp/probes/status`; manueller Lauf:
   `POST /api/scuwpp/probes/run`; Einstellungen:
   `POST /api/scuwpp/probes/settings`.

@@ -432,6 +432,8 @@ let autoloopApi = null;
 let scuwppAutoloopApi = null;
 let scuwppProbeAutoloopApi = null;
 const xboxLock = require('./xbox-lock')(log);
+const startupMode = require('./startup-mode');
+const scuwppProbeExclusive = startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH));
 function startAutoloop() {
   try {
     autoloopApi = require('./autoloop')({
@@ -473,13 +475,14 @@ function startScuwppProbeAutoloop() {
     log('SCUWPP-Spike-4-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
+if (scuwppProbeExclusive) log('SCUWPP-Probe exklusiv: andere Autoloops beim Start übersprungen.');
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
 } else {
-  startAutoloop();
+  if (!scuwppProbeExclusive) startAutoloop();
   startScuwppProbeAutoloop();
 }
-startScuwppAutoloop();
+if (!scuwppProbeExclusive) startScuwppAutoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
@@ -487,7 +490,7 @@ try {
   jobRunner.run().then(function (r) {
     if (r && r.ran === false) { if (r.error) log('Einmal-Job abgebrochen: ' + r.error); return; }
     log('Einmal-Job fertig: ' + (r.ok ? 'ok' : 'FEHLER: ' + r.error));
-    if (!autoloopApi) {
+    if (!autoloopApi && !startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH))) {
       log('Einmal-Job beendet (pending.json -> done): Autoloop ohne Neustart aktiviert');
       startAutoloop();
     }
