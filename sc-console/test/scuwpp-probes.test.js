@@ -267,3 +267,22 @@ test('trotz Fehlermeldung vorhandenes Framework wird akzeptiert', async function
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('explizite Kill-Liste wird vor der Installation unter dem Lock ausgefuehrt', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    job.id = 'test-explicit-kill';
+    job.killPackageFullNames = ['Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe'];
+    job.probes = [job.probes[0]];
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(harness.calls.kill[0], 'Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe');
+    assert.deepEqual(harness.calls.locks, ['scuwpp-probes']);
+    assert.equal(harness.calls.install.length, 2);
+    assert.equal(harness.releases(), 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

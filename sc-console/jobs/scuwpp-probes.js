@@ -257,6 +257,14 @@ async function run(ctx, job, out) {
   if (!Array.isArray(job.probes) || !job.probes.length) throw new Error('probes fehlt oder ist leer');
   const releaseXbox = ctx.acquireXboxLock ? await ctx.acquireXboxLock('scuwpp-probes') : null;
   try {
+    const killList = Array.isArray(job.killPackageFullNames) ? job.killPackageFullNames : [];
+    for (const pfn of killList) {
+      if (!pfn || typeof pfn !== 'string') throw new Error('Ungueltige killPackageFullNames');
+      await ctx.xboxApi.killApp(ctx.xboxCfg || {}, pfn);
+      out.steps.push('App geschlossen: ' + pfn);
+      log('App geschlossen: ' + pfn);
+    }
+    if (killList.length) await (ctx.sleep || sleep)(3000);
     for (const probe of job.probes) {
       const record = await runProbe(ctx, job.repo, probe);
       result.probes.push(record);
