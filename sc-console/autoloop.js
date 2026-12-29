@@ -453,12 +453,18 @@ module.exports = function start(ctx) {
   let running = false;
   async function runRound(reason) {
     if (running) return { ok: false, error: 'Es laeuft bereits eine Runde' };
-    if (ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, summary: 'SC-Runde uebersprungen: Xbox wird vom SCUWPP-Autoloop verwendet.' };
+    if (!ctx.acquireXboxLock && ctx.isXboxBusy && ctx.isXboxBusy()) return { ok: true, skipped: true, busy: true, summary: 'SC-Runde uebersprungen: Xbox wird von einem anderen Autoloop verwendet.' };
     running = true;
+    let releaseXbox = null;
     const t0 = Date.now();
     let state = readState();
     const lines = ['SC-Runde ' + reason + ':'];
     try {
+      if (ctx.acquireXboxLock) {
+        lines.push('Warte auf Xbox-Zugriff...');
+        releaseXbox = await ctx.acquireXboxLock('autoloop');
+        lines.push('Xbox-Zugriff erhalten.');
+      }
       const rel = await latestRelease(state.repo);
       if (!rel) throw new Error('kein Release mit MSIX im Repo ' + state.repo + ' gefunden');
       const version = rel.tag.replace(/^v/, '');
@@ -907,6 +913,7 @@ module.exports = function start(ctx) {
       if (giveUp) lines.push('Autoloop nach ' + state.retries + ' Fehlversuchen deaktiviert (in der Web-UI wieder einschalten).');
       return { ok: false, error: lines.join('\n'), summary: lines.join('\n') };
     } finally {
+      if (releaseXbox) releaseXbox();
       running = false;
     }
   }
