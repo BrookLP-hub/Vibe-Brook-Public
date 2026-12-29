@@ -437,7 +437,7 @@ async function installAppx(cfg, filePaths) {
     await new Promise(function (resolve) { setTimeout(resolve, 3000); });
     try { state = await installState(cfg); } catch (e) { break; }
     const sc = (state && (state.Code !== undefined ? state.Code : state.code));
-    log('Install-State: ' + JSON.stringify(state).slice(0, 160));
+    log('Install-State: ' + JSON.stringify(state).slice(0, 2000));
     if (sc === undefined) {
       undefStreak += 1;
       if (undefStreak >= 10) break;
@@ -448,7 +448,7 @@ async function installAppx(cfg, filePaths) {
   }
   const sc = (state && (state.Code !== undefined ? state.Code : state.code));
   if (sc === 0) return { ok: true, message: main + ' installiert (State Code 0)' };
-  return { ok: false, message: main + ' hochgeladen. Installationsstatus: ' + JSON.stringify(state).slice(0, 220) };
+  return { ok: false, message: main + ' hochgeladen. Installationsstatus: ' + JSON.stringify(state).slice(0, 2000) };
 }
 
 async function installState(cfg) {
