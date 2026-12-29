@@ -77,11 +77,11 @@ test('Modul exportiert Factory-Funktion', () => {
   api.stop();
 });
 
-test('Status liefert Defaults (enabled=false)', () => {
+test('Status liefert Defaults (enabled=true)', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
   const api = mod({ persistDir: tmpDir, xboxApi: {}, xboxCfg: {}, botCfg: {}, initialPollDelayMs: 3600000 });
   const st = api.status();
-  assert.strictEqual(st.enabled, false);
+  assert.strictEqual(st.enabled, true);
   assert.strictEqual(st.repo, 'BrookLP-hub/SCUWPP');
   assert.strictEqual(st.tagPrefix, 'spike1-');
   assert.strictEqual(st.installedSha, '');
@@ -96,7 +96,7 @@ test('Manueller Lauf holt Logs ohne Same-SHA-Reinstall, Auto-Lauf skippt', async
   fs.mkdirSync(logDir);
   const logFile = path.join(logDir, 'scuwpp.log');
   fs.writeFileSync(logFile, '[wx] probe result: PASS\n[dll] VCRUNTIME140_1 absolute FAILED gle=126 line=120\n[jvm] All jvm.dll load attempts failed. Likely causes:\n=== SCUWPP Spike 1 end: wx=PASS java=FAIL ===\n');
-  fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: '3a0e804', runSeconds: 1 }));
+  fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: '3a0e804', completedSha: '3a0e804', runSeconds: 1 }));
   const family = 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba';
   const app = { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.1.0_x64__khq91b3d51dba', familyName: family, rid: 'App' };
   const calls = { install: 0, launch: [], pull: 0 };
@@ -128,6 +128,44 @@ test('Manueller Lauf holt Logs ohne Same-SHA-Reinstall, Auto-Lauf skippt', async
     assert.deepStrictEqual(calls.launch, [{ rid: family + '!App', family, pfn: app.fullName }]);
     assert.match(manual.summary, /W\^X: PASS/);
     assert.match(manual.summary, /JVM: VCRUNTIME140_1 absolute FAILED gle=126/);
+  } finally {
+    api.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Startfehler wird ohne Neuinstallation wiederholt', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-test-'));
+  fs.writeFileSync(path.join(tmpDir, 'scuwpp-autoloop.json'), JSON.stringify({ enabled: true, installedSha: '2222222', completedSha: '' }));
+  const family = 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba';
+  const app = { fullName: 'BrookLP-hub.SCUWPPSpike1_0.1.29.0_x64__khq91b3d51dba', familyName: family, rid: family + '!App' };
+  const calls = { install: 0, launch: 0 };
+  const api = mod({
+    persistDir: tmpDir,
+    initialPollDelayMs: 3600000,
+    sleep: async () => {},
+    latestRelease: async () => ({ tag: 'spike1-2222222', sha: '2222222', assets: [] }),
+    downloadAssets: async () => { throw new Error('Reinstall nicht erwartet'); },
+    xboxCfg: {},
+    botCfg: {},
+    xboxApi: {
+      listApps: async () => ({ apps: [app] }),
+      killApp: async () => ({ ok: true }),
+      installAppx: async () => { calls.install++; return { ok: true }; },
+      launchApp: async () => { calls.launch++; if (calls.launch === 1) throw new Error('Start fehlgeschlagen'); return { ok: true }; },
+      pullLogs: async () => ({ ok: false, dir: tmpDir, files: [], message: 'keine Logs' }),
+      readFileFull: async () => { throw new Error('nicht vorhanden'); }
+    }
+  });
+  try {
+    const failed = await api.runRound('auto');
+    assert.strictEqual(failed.ok, false);
+    assert.strictEqual(api.status().completedSha, '');
+    const retried = await api.runRound('auto');
+    assert.strictEqual(retried.ok, true);
+    assert.strictEqual(calls.install, 0);
+    assert.strictEqual(calls.launch, 2);
+    assert.strictEqual(api.status().completedSha, '2222222');
   } finally {
     api.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });

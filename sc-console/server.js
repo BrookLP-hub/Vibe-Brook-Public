@@ -419,6 +419,8 @@ function startAutoloop() {
   } catch (err) {
     log('Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
+}
+function startScuwppAutoloop() {
   try {
     scuwppAutoloopApi = require('./scuwpp-autoloop')({
       persistDir: path.dirname(CONFIG_PATH),
@@ -426,7 +428,7 @@ function startAutoloop() {
       xboxCfg: XBOX_CFG,
       botCfg: BOT_CFG
     });
-    log('SCUWPP-Autoloop initialisiert (standardmaessig deaktiviert).');
+    log('SCUWPP-Autoloop initialisiert.');
   } catch (err) {
     log('SCUWPP-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
@@ -436,6 +438,7 @@ if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
 } else {
   startAutoloop();
 }
+startScuwppAutoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {

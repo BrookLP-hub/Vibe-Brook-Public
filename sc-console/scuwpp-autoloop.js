@@ -113,7 +113,7 @@ module.exports = function createScuwppAutoloop(ctx) {
   const downloadAssetsFn = ctx.downloadAssets || downloadAssets;
 
   const defaults = {
-    enabled: false,                          // opt-in: erst nach Setup aktivieren
+    enabled: true,
     repo: 'BrookLP-hub/SCUWPP',
     tagPrefix: 'spike1-',
     familyFallback: 'BrookLP-hub.SCUWPPSpike1_khq91b3d51dba',
@@ -122,6 +122,7 @@ module.exports = function createScuwppAutoloop(ctx) {
     pollMinutes: 5,
     saveRoot: '/storage/emulated/0/XboxLogs',
     installedSha: '',
+    completedSha: '',
     maxRetries: 3
   };
 
@@ -202,13 +203,14 @@ module.exports = function createScuwppAutoloop(ctx) {
       let pfn = (appBefore && appBefore.fullName) || state.familyFallback;
       let family = (appBefore && appBefore.familyName) || state.familyFallback;
       let rid = scuwppAppId(appBefore, family);
-      const alreadyInstalled = state.installedSha === rel.sha;
-      if (alreadyInstalled && reason !== 'manuell') {
-        lines.push('SHA ' + rel.sha + ' bereits installiert - kein Redeploy.');
+      const installCompleted = state.installedSha === rel.sha;
+      const runCompleted = state.completedSha === rel.sha;
+      if (runCompleted && reason !== 'manuell') {
+        lines.push('SHA ' + rel.sha + ' bereits abgeschlossen - kein Redeploy.');
         return { ok: true, skipped: true, lines: lines };
       }
 
-      if (!alreadyInstalled) {
+      if (!installCompleted) {
         const files = await downloadAssetsFn(rel);
         const msix = files.find(function (f) { return /\.msix$/i.test(f); });
         const cer = files.filter(function (f) { return /\.cer$/i.test(f); });
@@ -223,7 +225,7 @@ module.exports = function createScuwppAutoloop(ctx) {
         state.retries = 0;
         writeState(state);
       } else {
-        lines.push('SHA ' + rel.sha + ' bereits installiert - manueller Start ohne Reinstall.');
+        lines.push('SHA ' + rel.sha + ' bereits installiert - Start ohne Reinstall.');
       }
 
       const appNow = await findScuwppApp();
@@ -283,6 +285,7 @@ module.exports = function createScuwppAutoloop(ctx) {
         } catch (e) { /* Analyse optional */ }
       }
 
+      state.completedSha = rel.sha;
       state.lastRun = { at: new Date().toISOString(), tag: rel.tag, sha: rel.sha, ok: true };
       writeState(state);
 
@@ -337,7 +340,7 @@ module.exports = function createScuwppAutoloop(ctx) {
       return {
         enabled: s.enabled, repo: s.repo, tagPrefix: s.tagPrefix,
         runSeconds: s.runSeconds, pollMinutes: s.pollMinutes,
-        installedSha: s.installedSha, running: running,
+        installedSha: s.installedSha, completedSha: s.completedSha, running: running,
         lastRun: s.lastRun || null, retries: s.retries || 0
       };
     },
