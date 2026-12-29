@@ -226,7 +226,7 @@ test('Framework-Fehler meldet volle Microsoft-Diagnose und laufende Apps', async
     job.probes = [job.probes[0]];
     harness.ctx.xboxApi.installAppx = async function (cfg, files) {
       harness.calls.install.push(files.map(function (file) { return path.basename(file); }));
-      return { ok: false, message: '0x80073D02: Unable to install because the following apps need to be closed Microsoft.DesktopAppInstaller_1.0.32912.0_x64__8wekyb3d8bbwe' };
+      return { ok: false, message: '0x80070005: Access denied while installing Microsoft.DesktopAppInstaller_1.0.32912.0_x64__8wekyb3d8bbwe' };
     };
     harness.ctx.xboxApi.runningApps = async function () {
       return { apps: [{ name: 'Desktop App Installer', id: 'Microsoft.DesktopAppInstaller_1.0.32912.0_x64__8wekyb3d8bbwe' }] };
@@ -268,20 +268,56 @@ test('trotz Fehlermeldung vorhandenes Framework wird akzeptiert', async function
   }
 });
 
-test('explizite Kill-Liste wird vor der Installation unter dem Lock ausgefuehrt', async function () {
+test('D02-Framework wird ohne Kill übersprungen und das Hauptpaket installiert', async function () {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
   try {
     const harness = makeHarness(tmp);
     const job = makeJob(tmp);
-    job.id = 'test-explicit-kill';
-    job.killPackageFullNames = ['Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe'];
+    job.id = 'test-framework-in-use';
     job.probes = [job.probes[0]];
+    const install = harness.ctx.xboxApi.installAppx;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      if (path.basename(files[0]) === 'Microsoft.VCLibs.appx') {
+        harness.calls.install.push(['Microsoft.VCLibs.appx']);
+        return { ok: false, message: '0x80073D02: resources held by Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe' };
+      }
+      return install(cfg, files);
+    };
+    harness.ctx.xboxApi.runningApps = async function () { throw new Error('runningApps bei D02 nicht erwartet'); };
     const result = await probes.run(harness.ctx, job, { steps: [] });
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.equal(harness.calls.kill[0], 'Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe');
-    assert.deepEqual(harness.calls.locks, ['scuwpp-probes']);
+    assert.equal(result.probes[0].framework.skipped, true);
+    assert.equal(result.probes[0].framework.reason, 'ERROR_PACKAGES_IN_USE');
+    assert.ok(harness.calls.kill.every(function (pfn) { return pfn.indexOf('DevHome') < 0; }));
     assert.equal(harness.calls.install.length, 2);
-    assert.equal(harness.releases(), 1);
+    assert.equal(harness.calls.launch.length, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('registriertes Hauptpaket entscheidet trotz Installationsmeldung', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    harness.addApp('Microsoft.VCLibs.140.00', '14.0.33519.0');
+    const job = makeJob(tmp);
+    job.id = 'test-main-package-verification';
+    job.probes = [job.probes[0]];
+    const install = harness.ctx.xboxApi.installAppx;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      if (path.basename(files[0]) === 'GL.msix') {
+        harness.calls.install.push(['GL.msix', 'dev.cer']);
+        harness.addApp('BrookLP-hub.SCUWPPGLProbe', '0.1.4.0');
+        return { ok: false, message: 'Deployment-Status unklar' };
+      }
+      return install(cfg, files);
+    };
+    const result = await probes.run(harness.ctx, job, { steps: [] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.probes[0].install.ok, false);
+    assert.ok(result.probes[0].steps.includes('MSIX trotz Installationsmeldung registriert'));
+    assert.equal(harness.calls.launch.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

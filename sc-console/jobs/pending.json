@@ -1,7 +1,7 @@
 {
-  "id": "scuwpp-spike4-b87a6b5-retry3",
+  "id": "scuwpp-spike4-b87a6b5-retry4",
   "mode": "scuwpp-release-probes",
-  "name": "SCUWPP Spike 4 GL nach freigegebenem Dev-Home-Shutdown",
+  "name": "SCUWPP Spike 4 GL mit D02-Framework-Skip",
   "repo": "BrookLP-hub/SCUWPP",
   "probes": [
     {
@@ -32,8 +32,5 @@
         "expectedSha256": "b4d9bad5129e4ea9c33fb9f793e723ce17973e83af148d485808e415afad4cd0"
       }
     }
-  ],
-  "killPackageFullNames": [
-    "Microsoft.Xbox.DevHome_1.0.2610.4001_x64__8wekyb3d8bbwe"
   ]
 }

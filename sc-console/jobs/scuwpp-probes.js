@@ -162,9 +162,13 @@ async function runProbe(ctx, repo, probe) {
         const frameworkPath = path.join(tmp, framework.asset);
         const sha = await downloadVerified(releaseUrl(repo, probe.tag, framework.asset), frameworkPath, framework.expectedSha256, download);
         const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [frameworkPath]);
+        const message = String((inst && inst.message) || 'unbekannt');
         if (inst && inst.ok === true) {
           record.framework = { ok: true, sha256: sha, install: inst };
           record.steps.push('Framework installiert');
+        } else if (/0x80073D02|-2147009278/i.test(message)) {
+          record.framework = { skipped: true, reason: 'ERROR_PACKAGES_IN_USE', sha256: sha, install: inst };
+          record.steps.push('Framework in Benutzung; Redeploy als vorhanden übersprungen');
         } else {
           let currentApps = [];
           try { currentApps = await listApps(ctx); } catch (e) {}
@@ -183,7 +187,7 @@ async function runProbe(ctx, repo, probe) {
             record.framework = { ok: false, sha256: sha, install: inst };
             record.runningApps = running;
             const names = running.map(function (app) { return String((app && (app.id || app.name)) || ''); }).filter(Boolean).slice(0, 20).join(', ');
-            throw new Error('Framework-Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt') + (names ? ' Laufende Apps: ' + names : ''));
+            throw new Error('Framework-Installation fehlgeschlagen: ' + message + (names ? ' Laufende Apps: ' + names : ''));
           }
         }
       }
@@ -194,13 +198,13 @@ async function runProbe(ctx, repo, probe) {
     record.msixSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.msix.asset), msixPath, probe.msix.expectedSha256, download);
     record.certSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.cert.asset), certPath, probe.cert.expectedSha256, download);
     const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [msixPath, certPath]);
-    if (!inst || inst.ok !== true) throw new Error('Installation fehlgeschlagen: ' + String((inst && inst.message) || 'unbekannt'));
     record.install = inst;
-    record.steps.push('MSIX installiert');
-
     apps = await listApps(ctx);
     const app = selectPackage(apps, probe.familyPrefix);
-    if (!app || !app.fullName) throw new Error('Paket nach Installation nicht gefunden: ' + probe.familyPrefix);
+    if (!app || !app.fullName) {
+      throw new Error('Paket nach Installation nicht gefunden: ' + probe.familyPrefix + '; ' + String((inst && inst.message) || 'unbekannt'));
+    }
+    record.steps.push(inst && inst.ok === true ? 'MSIX installiert' : 'MSIX trotz Installationsmeldung registriert');
     record.pfn = app.fullName;
     record.family = app.familyName || probe.familyPrefix;
     record.version = packageVersion(app);
@@ -257,14 +261,6 @@ async function run(ctx, job, out) {
   if (!Array.isArray(job.probes) || !job.probes.length) throw new Error('probes fehlt oder ist leer');
   const releaseXbox = ctx.acquireXboxLock ? await ctx.acquireXboxLock('scuwpp-probes') : null;
   try {
-    const killList = Array.isArray(job.killPackageFullNames) ? job.killPackageFullNames : [];
-    for (const pfn of killList) {
-      if (!pfn || typeof pfn !== 'string') throw new Error('Ungueltige killPackageFullNames');
-      await ctx.xboxApi.killApp(ctx.xboxCfg || {}, pfn);
-      out.steps.push('App geschlossen: ' + pfn);
-      log('App geschlossen: ' + pfn);
-    }
-    if (killList.length) await (ctx.sleep || sleep)(3000);
     for (const probe of job.probes) {
       const record = await runProbe(ctx, job.repo, probe);
       result.probes.push(record);
