@@ -165,6 +165,39 @@ async function verifyRemoteSize(ctx, target, destination, file) {
   };
 }
 
+async function verifyRemoteSizeEventually(ctx, target, destination, file) {
+  const timeoutMs = Number(ctx.remoteExtractTimeoutMs === undefined ? 120000 : ctx.remoteExtractTimeoutMs);
+  const retryDelayMs = Number(ctx.remoteExtractRetryDelayMs === undefined ? 2000 : ctx.remoteExtractRetryDelayMs);
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  for (;;) {
+    try {
+      return await verifyRemoteSize(ctx, target, destination, file);
+    } catch (error) {
+      const message = String((error && error.message) || error);
+      const retryable = /Datei nach Push nicht gefunden|Portal HTTP (404|500)/.test(message);
+      if (!retryable || Date.now() >= deadline) throw error;
+      await new Promise(function (resolve) { setTimeout(resolve, Math.max(0, Math.min(retryDelayMs, deadline - Date.now()))); });
+    }
+  }
+}
+
+async function pushDiscArchive(ctx, target, destination, source, tmp) {
+  const prefix = String(destination || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!prefix || prefix.split('/').includes('..')) throw new Error('Ungueltiges Disc-Zielverzeichnis: ' + destination);
+  const entries = [
+    { full: source.bin, name: prefix + '/' + path.basename(source.bin) },
+    { full: source.cue, name: prefix + '/' + path.basename(source.cue) }
+  ];
+  const archive = path.join(tmp, 'dw1-discs.zip');
+  try {
+    await ctx.xboxApi.buildZip(archive, entries);
+    await ctx.xboxApi.pushPath(ctx.xboxCfg || {}, archive, target.fullName, '', false, 'LocalAppData');
+    return { method: 'STORE_ZIP_EXTRACT', entries: entries.map(function (entry) { return entry.name; }) };
+  } finally {
+    fs.rmSync(archive, { force: true });
+  }
+}
+
 function writeResult(outputPath, result) {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, JSON.stringify(result, null, 2) + '\n');
@@ -208,11 +241,10 @@ async function run(ctx, job, out) {
     const target = await selectTarget(ctx);
     result.target = appIdentity(target);
     const destination = profile.value.destination;
-    await ctx.xboxApi.pushPath(ctx.xboxCfg || {}, source.bin, target.fullName, destination, false, 'LocalAppData');
-    await ctx.xboxApi.pushPath(ctx.xboxCfg || {}, source.cue, target.fullName, destination, false, 'LocalAppData');
+    result.transfer = await pushDiscArchive(ctx, target, destination, source, tmp);
     result.remote = {
-      bin: await verifyRemoteSize(ctx, target, destination, result.source.bin),
-      cue: await verifyRemoteSize(ctx, target, destination, result.source.cue)
+      bin: await verifyRemoteSizeEventually(ctx, target, destination, result.source.bin),
+      cue: await verifyRemoteSizeEventually(ctx, target, destination, result.source.cue)
     };
 
     result.ok = true;
@@ -252,6 +284,8 @@ module.exports = {
   resolveSource: resolveSource,
   verifyLocal: verifyLocal,
   verifyRemoteSize: verifyRemoteSize,
+  verifyRemoteSizeEventually: verifyRemoteSizeEventually,
+  pushDiscArchive: pushDiscArchive,
   writeResult: writeResult,
   PROFILES: PROFILES,
   DEFAULT_FAMILY_PREFIX: DEFAULT_FAMILY_PREFIX,

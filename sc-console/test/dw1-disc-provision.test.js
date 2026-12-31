@@ -81,6 +81,68 @@ test('Lokale Groessen- und Hash-Gates akzeptieren nur exakte Treffer', async fun
   await assert.rejects(provision.verifyLocal(source, Object.assign({}, profile, { sha1: '0000000000000000000000000000000000000000' })), /DISC-SHA1-STIMMT-NICHT/);
 });
 
+test('Disc-Upload erzeugt den Zielordner ueber ZIP-Extrakt', async function (t) {
+  const root = temporaryRoot(t);
+  const files = writeSource(root);
+  const tmp = path.join(root, 'tmp');
+  fs.mkdirSync(tmp);
+  const calls = { builds: 0, pushes: [] };
+  const ctx = {
+    xboxCfg: {},
+    xboxApi: {
+      buildZip: async function (archive, entries) {
+        calls.builds += 1;
+        calls.entries = entries;
+        fs.writeFileSync(archive, 'zip');
+      },
+      pushPath: async function (cfg, source, pfn, dest, makePath, folder) {
+        calls.pushes.push({ source: source, pfn: pfn, dest: dest, makePath: makePath, folder: folder });
+        assert.equal(fs.existsSync(source), true);
+        return { ok: true };
+      }
+    }
+  };
+  const target = { fullName: 'BrookLP-hub.DW1UWP_0.1.5.0_x64__aysdzfxtv0dtw' };
+  const expectedEntries = ['discs/Digimon World (USA).bin', 'discs/Digimon World (USA).cue'];
+  const transfer = await provision.pushDiscArchive(ctx, target, 'discs', files, tmp);
+  assert.deepEqual(transfer, { method: 'STORE_ZIP_EXTRACT', entries: expectedEntries });
+  assert.deepEqual(calls.entries.map(function (entry) { return entry.name; }), expectedEntries);
+  assert.deepEqual(calls.entries.map(function (entry) { return entry.full; }), [files.bin, files.cue]);
+  assert.equal(calls.pushes.length, 1);
+  assert.deepEqual(calls.pushes[0], {
+    source: path.join(tmp, 'dw1-discs.zip'),
+    pfn: target.fullName,
+    dest: '',
+    makePath: false,
+    folder: 'LocalAppData'
+  });
+  assert.equal(fs.existsSync(path.join(tmp, 'dw1-discs.zip')), false);
+  await assert.rejects(provision.pushDiscArchive(ctx, target, '../outside', files, tmp), /Ungueltiges Disc-Zielverzeichnis/);
+  assert.equal(calls.builds, 1);
+});
+
+test('ZIP-Extrakt wird mit begrenztem Polling bestätigt', async function () {
+  let calls = 0;
+  const ctx = {
+    remoteExtractTimeoutMs: 1000,
+    remoteExtractRetryDelayMs: 1,
+    xboxCfg: {},
+    xboxApi: {
+      listFiles: async function () {
+        calls += 1;
+        if (calls < 3) throw new Error('Portal HTTP 500: path not found');
+        return { items: [{ Name: 'Digimon World (USA).bin', FileSize: 9 }] };
+      }
+    }
+  };
+  const target = { fullName: 'BrookLP-hub.DW1UWP_0.1.5.0_x64__aysdzfxtv0dtw' };
+  const file = { name: 'Digimon World (USA).bin', size: 9 };
+  const result = await provision.verifyRemoteSizeEventually(ctx, target, 'discs', file);
+  assert.equal(result.remoteSize, 9);
+  assert.equal(result.contentHash, 'PENDING_DW1UWP_BOOT');
+  assert.equal(calls, 3);
+});
+
 test('Xbox-Pruefung liest nur die Dateigroesse und laesst den Inhalts-Hash offen', async function () {
   const calls = { listFiles: 0, readFileFull: 0 };
   const ctx = {
