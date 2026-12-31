@@ -42,14 +42,22 @@ stabil und familietauglich bleiben soll.
   im Setup-Tab der Web-UI gesetzt (persistent unter
   `/storage/emulated/0/sc-console/config.json`).
 
-## MCP-Sidecar `run_autoloop`
+## MCP-Sidecar `run_autoloop` und `run_dw1_provision`
 
 `mcp-server.js` stellt einen separaten, abhängigkeitsfreien MCP-Server mit
-genau einem Tool bereit: `run_autoloop` ohne Argumente. Das Tool ruft
-ausschliesslich `POST http://127.0.0.1:<SC_CONSOLE_PORT>/api/autoloop/run` auf
-und startet dadurch eine Runde im bereits laufenden sc-console. Es startet
-keine zweite Autoloop-Instanz.
+genau zwei argumentlosen Tools bereit. Beide rufen ausschliesslich den
+bereits laufenden sc-console über Loopback auf und starten keine zweite
+Server-Instanz.
 
+- `run_autoloop` sendet `POST /api/autoloop/run` und startet eine Severed-
+  Chains-Runde.
+- `run_dw1_provision` sendet den festen Job `slus-01032-5611645d` mit Profil
+  `SLUS-01032` und Quelle `/storage/emulated/0/DW1` an
+  `POST /api/dw1/provision/run`. Der Tool-Aufruf selbst startet die Aktion:
+  nach der lokalen Hash-Prüfung überträgt sc-console BIN/CUE nach DW1UWP
+  `LocalState\discs`. Die Antwort `ACCEPTED_LOCAL_HASH_PENDING` bedeutet nur,
+  dass der Job angenommen wurde, nicht dass Hash oder Transfer bereits
+  erfolgreich sind. Freie Kommandos, Profile oder Quellpfade gibt es nicht.
 - `SC_MCP_TOKEN` ist Pflicht und muss mindestens 32 Zeichen lang sein. Der
   Vergleich erfolgt über SHA-256-Digests in konstanter Zeit.
 - Der MCP-Listener und der sc-console-Upstream sind fest auf Loopback
@@ -75,8 +83,8 @@ npm run start:mcp
 
 MCP-Endpunkt: `POST /mcp` mit `Authorization: Bearer <SC_MCP_TOKEN>`.
 Der vorhandene Homedroid-Connector wird durch diesen Code nicht verändert.
-Deployment, eine Reverse-Proxy-/Connector-Umstellung und das Auslösen einer
-Runde sind separate Schritte mit ausdrücklicher Freigabe.
+Deployment, eine Reverse-Proxy-/Connector-Umstellung und das Auslösen eines
+Jobs sind separate Schritte mit ausdrücklicher Freigabe.
 
 ## Telegram
 

@@ -27,6 +27,31 @@ const RUN_TOOL = {
   }
 };
 
+const DW1_JOB = {
+  id: 'slus-01032-5611645d',
+  profile: 'SLUS-01032',
+  sourceDir: '/storage/emulated/0/DW1'
+};
+
+const DW1_PROVISION_TOOL = {
+  name: 'run_dw1_provision',
+  title: 'Run DW1 disc provisioning',
+  description: 'Starts the fixed SLUS-01032 job through loopback sc-console. The job verifies the local BIN hashes and then transfers the BIN/CUE to DW1UWP LocalState discs on the Xbox. Calling this tool is the explicit transfer confirmation.',
+  inputSchema: {
+    type: 'object',
+    properties: {},
+    additionalProperties: false
+  },
+  annotations: {
+    title: 'Run DW1 disc provisioning',
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: true
+  }
+};
+
+const TOOLS = [RUN_TOOL, DW1_PROVISION_TOOL];
+
 function httpError(statusCode, message) {
   const err = new Error(message);
   err.statusCode = statusCode;
@@ -156,14 +181,16 @@ function errorText(err, secrets) {
   return safeText((err && err.message) || err || 'Unknown error', secrets, 500);
 }
 
-function requestAutoloopRun(config) {
+function requestConsolePost(config, requestPath, payload) {
   return new Promise(function (resolve, reject) {
-    const headers = { 'Content-Length': '0' };
+    const body = payload === undefined ? null : Buffer.from(JSON.stringify(payload), 'utf8');
+    const headers = { 'Content-Length': body ? String(body.length) : '0' };
+    if (body) headers['Content-Type'] = 'application/json';
     if (config.consoleToken) headers.Authorization = 'Bearer ' + config.consoleToken;
     const req = http.request({
       host: '127.0.0.1',
       port: config.consolePort,
-      path: '/api/autoloop/run',
+      path: requestPath,
       method: 'POST',
       headers: headers,
       timeout: config.timeoutMs
@@ -181,19 +208,37 @@ function requestAutoloopRun(config) {
         let data;
         try { data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
         catch (err) { return reject(new Error('sc-console lieferte kein gueltiges JSON')); }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return reject(new Error('sc-console lieferte kein JSON-Objekt'));
         if (res.statusCode < 200 || res.statusCode >= 300 || data.ok === false) {
           const detail = safeText(data.error || data.message || 'Unbekannter Fehler', [config.token, config.consoleToken], 300);
           return reject(new Error('sc-console HTTP ' + res.statusCode + ': ' + detail));
         }
-        resolve({
-          ok: true,
-          message: safeText(data.message || 'Runde gestartet', [config.token, config.consoleToken], 500)
-        });
+        resolve(data);
       });
     });
     req.on('timeout', function () { req.destroy(new Error('sc-console Timeout')); });
     req.on('error', reject);
-    req.end();
+    req.end(body || undefined);
+  });
+}
+
+function requestAutoloopRun(config) {
+  return requestConsolePost(config, '/api/autoloop/run').then(function (data) {
+    return {
+      ok: true,
+      message: safeText(data.message || 'Runde gestartet', [config.token, config.consoleToken], 500)
+    };
+  });
+}
+
+function requestDw1Provision(config) {
+  return requestConsolePost(config, '/api/dw1/provision/run', DW1_JOB).then(function (data) {
+    return {
+      ok: true,
+      message: safeText(data.message || 'DW1-Provisionierung angenommen', [config.token, config.consoleToken], 500),
+      job: Object.assign({}, DW1_JOB),
+      state: 'ACCEPTED_LOCAL_HASH_PENDING'
+    };
   });
 }
 
@@ -214,23 +259,25 @@ async function handleMessage(message, context) {
     return rpcResult(id, {
       protocolVersion: negotiate(params.protocolVersion),
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'sc-console-mcp', version: '1.0.0' },
-      instructions: 'Run one authenticated Severed Chains autoloop round through sc-console.'
+      serverInfo: { name: 'sc-console-mcp', version: '1.1.0' },
+      instructions: 'Run authenticated sc-console jobs. run_dw1_provision starts the fixed DW1 hash check and Xbox transfer when called.'
     });
   }
   if (message.method === 'ping') return rpcResult(id, {});
-  if (message.method === 'tools/list') return rpcResult(id, { tools: [RUN_TOOL] });
+  if (message.method === 'tools/list') return rpcResult(id, { tools: TOOLS });
   if (message.method !== 'tools/call') return rpcError(id, -32601, 'Method not found: ' + String(message.method));
   const name = String(params.name || '');
-  if (name !== RUN_TOOL.name) return rpcError(id, -32602, 'Unknown tool: ' + name.slice(0, 64));
+  const tool = TOOLS.find(function (candidate) { return candidate.name === name; });
+  if (!tool) return rpcError(id, -32602, 'Unknown tool: ' + name.slice(0, 64));
   const args = params.arguments === undefined ? {} : params.arguments;
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length !== 0) {
-    return rpcResult(id, textResult('run_autoloop accepts no arguments', true));
+    return rpcResult(id, textResult(name + ' accepts no arguments', true));
   }
-  context.audit.write({ event: 'tool_start', client: context.client, tool: name, args: {} });
+  const auditArgs = name === DW1_PROVISION_TOOL.name ? { jobId: DW1_JOB.id } : {};
+  context.audit.write({ event: 'tool_start', client: context.client, tool: name, args: auditArgs });
   let output;
   try {
-    output = await requestAutoloopRun(context.config);
+    output = name === RUN_TOOL.name ? await requestAutoloopRun(context.config) : await requestDw1Provision(context.config);
   } catch (err) {
     const messageText = errorText(err, [context.config.token, context.config.consoleToken]);
     context.audit.write({ event: 'tool_end', client: context.client, tool: name, ok: false, error: messageText });
@@ -306,5 +353,6 @@ module.exports = {
   configFromEnv: configFromEnv,
   createMcpServer: createMcpServer,
   requestAutoloopRun: requestAutoloopRun,
+  requestDw1Provision: requestDw1Provision,
   tokenMatches: tokenMatches
 };

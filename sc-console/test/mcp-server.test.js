@@ -54,8 +54,17 @@ async function fixture(t, upstreamHandler) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-mcp-test-'));
   const requests = [];
   const upstream = http.createServer(function (req, res) {
-    requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization || '' });
-    upstreamHandler(req, res);
+    const chunks = [];
+    req.on('data', function (chunk) { chunks.push(chunk); });
+    req.on('end', function () {
+      requests.push({
+        method: req.method,
+        url: req.url,
+        authorization: req.headers.authorization || '',
+        body: Buffer.concat(chunks).toString('utf8')
+      });
+      upstreamHandler(req, res);
+    });
   });
   const upstreamPort = await listen(upstream);
   const config = {
@@ -99,7 +108,7 @@ test('config requires a strong token and loopback-only listeners', function () {
   assert.equal(mcp.tokenMatches('', MCP_TOKEN), false);
 });
 
-test('MCP discovers and runs exactly one authenticated autoloop tool', async function (t) {
+test('MCP discovers and runs the authenticated autoloop tool', async function (t) {
   const f = await fixture(t, function (req, res) {
     jsonResponse(res, 200, { ok: true, message: 'Runde gestartet' });
   });
@@ -114,9 +123,10 @@ test('MCP discovers and runs exactly one authenticated autoloop tool', async fun
   assert.equal(initialized.data.result.serverInfo.name, 'sc-console-mcp');
 
   const listed = await post(f.port, rpc('tools/list'), MCP_TOKEN);
-  assert.equal(listed.data.result.tools.length, 1);
-  assert.equal(listed.data.result.tools[0].name, 'run_autoloop');
+  assert.equal(listed.data.result.tools.length, 2);
+  assert.deepEqual(listed.data.result.tools.map(function (tool) { return tool.name; }), ['run_autoloop', 'run_dw1_provision']);
   assert.equal(listed.data.result.tools[0].inputSchema.additionalProperties, false);
+  assert.equal(listed.data.result.tools[1].inputSchema.additionalProperties, false);
   assert.equal(listed.data.result.tools[0].annotations.readOnlyHint, false);
 
   const invalid = await post(f.port, rpc('tools/call', { name: 'run_autoloop', arguments: { force: true } }), MCP_TOKEN);
@@ -156,6 +166,40 @@ test('upstream conflicts are tool errors and are audited without secrets', async
   assert.equal(entries[1].ok, false);
   assert.equal(auditText.includes(CONSOLE_TOKEN), false);
   assert.equal(auditText.includes(MCP_TOKEN), false);
+});
+
+test('DW1 provisioning call starts only the fixed job and audits the acceptance', async function (t) {
+  const f = await fixture(t, function (req, res) {
+    jsonResponse(res, 202, { ok: true, message: 'DW1-Disc-Provisionierung gestartet', status: { running: true } });
+  });
+  const invalid = await post(f.port, rpc('tools/call', { name: 'run_dw1_provision', arguments: { confirmXboxTransfer: true } }), MCP_TOKEN);
+  assert.equal(invalid.data.result.isError, true);
+  assert.equal(f.requests.length, 0);
+
+  const started = await post(f.port, rpc('tools/call', { name: 'run_dw1_provision', arguments: {} }), MCP_TOKEN);
+  assert.equal(started.status, 200);
+  assert.equal(started.data.result.isError, false);
+  const output = JSON.parse(started.data.result.content[0].text);
+  assert.equal(output.state, 'ACCEPTED_LOCAL_HASH_PENDING');
+  assert.deepEqual(output.job, {
+    id: 'slus-01032-5611645d',
+    profile: 'SLUS-01032',
+    sourceDir: '/storage/emulated/0/DW1'
+  });
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].method, 'POST');
+  assert.equal(f.requests[0].url, '/api/dw1/provision/run');
+  assert.equal(f.requests[0].authorization, 'Bearer ' + CONSOLE_TOKEN);
+  assert.deepEqual(JSON.parse(f.requests[0].body), output.job);
+
+  const auditText = fs.readFileSync(f.auditPath, 'utf8');
+  const audit = auditText.trim().split('\n').map(function (line) { return JSON.parse(line); });
+  assert.deepEqual(audit.map(function (entry) { return entry.event; }), ['tool_start', 'tool_end']);
+  assert.equal(audit[0].tool, 'run_dw1_provision');
+  assert.deepEqual(audit[0].args, { jobId: 'slus-01032-5611645d' });
+  assert.equal(audit[1].ok, true);
+  assert.equal(auditText.includes(MCP_TOKEN), false);
+  assert.equal(auditText.includes(CONSOLE_TOKEN), false);
 });
 
 test('unknown tools and notifications never reach the upstream', async function (t) {
