@@ -431,15 +431,8 @@ const server = http.createServer(async function (req, res) {
       if (data.sourceDir !== undefined && (typeof data.sourceDir !== 'string' || data.sourceDir.length > 1024)) {
         return json({ error: 'Ungueltiges sourceDir' }, 400);
       }
-      if (data.createSynthetic !== undefined && typeof data.createSynthetic !== 'boolean') {
-        return json({ error: 'Ungueltiger createSynthetic-Wert' }, 400);
-      }
-      if (data.createSynthetic === true && profile !== 'SYNTHETIC-2A') {
-        return json({ error: 'createSynthetic ist nur fuer SYNTHETIC-2A erlaubt' }, 400);
-      }
       const job = { id: id, profile: profile };
       if (data.sourceDir) job.sourceDir = data.sourceDir;
-      if (data.createSynthetic === true) job.createSynthetic = true;
       dw1ProvisionRunning = true;
       json({ ok: true, message: 'DW1-Disc-Provisionierung gestartet', status: dw1ProvisionStatus() }, 202);
       runDw1ProvisionJob(job).catch(function (err) {

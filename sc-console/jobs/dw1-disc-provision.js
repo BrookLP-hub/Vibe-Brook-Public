@@ -14,15 +14,7 @@ const PROFILES = {
     size: 381771936,
     crc32: 'E6FDD00E',
     sha1: '5611645da66183e30d11fb6c11a2784ff47e1fdb',
-    destination: 'discs',
-    synthetic: false
-  },
-  'SYNTHETIC-2A': {
-    size: 4096,
-    crc32: 'B75DC068',
-    sha1: 'e7748db4f9ecb208ac9ad901bf94ad482c4e260d',
-    destination: 'discs-synthetic',
-    synthetic: true
+    destination: 'discs'
   }
 };
 
@@ -104,7 +96,7 @@ function validateCue(cueFile, binName) {
 
 async function resolveSource(ctx, job) {
   const root = fs.realpathSync(path.resolve(ctx.sourceRoot || DEFAULT_SOURCE_ROOT));
-  const requested = path.resolve((job && job.sourceDir) || path.join(root, 'disc'));
+  const requested = path.resolve((job && job.sourceDir) || root);
   const directory = fs.realpathSync(requested);
   if (!pathInside(root, directory)) throw new Error('Disc-Quellverzeichnis ausserhalb des erlaubten Roots: ' + directory);
   const entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -162,53 +154,15 @@ async function remoteSize(ctx, target, destination, name) {
   return value;
 }
 
-async function verifyRemoteFile(ctx, target, destination, file, tmp) {
+async function verifyRemoteSize(ctx, target, destination, file) {
   const size = await remoteSize(ctx, target, destination, file.name);
   if (size !== file.size) throw new Error('Xbox-GROESSE-STIMMT-NICHT: ' + file.name + ' ' + size + ' != ' + file.size);
-  const local = path.join(tmp, 'verified', file.name);
-  fs.mkdirSync(path.dirname(local), { recursive: true });
-  await ctx.xboxApi.readFileFull(ctx.xboxCfg || {}, 'LocalAppData', target.fullName, destination, file.name, local);
-  const actual = await hashFile(local);
-  if (actual.size !== file.size || actual.crc32 !== file.crc32 || actual.sha1 !== file.sha1 || actual.sha256 !== file.sha256) {
-    throw new Error('Xbox-HASH-STIMMT-NICHT: ' + file.name);
-  }
   return {
     name: file.name,
-    size: actual.size,
-    crc32: actual.crc32,
-    sha1: actual.sha1,
-    sha256: actual.sha256,
-    remoteSize: size
+    size: file.size,
+    remoteSize: size,
+    contentHash: 'PENDING_DW1UWP_BOOT'
   };
-}
-
-function syntheticPayload() {
-  const pattern = Buffer.from('DW1UWP-SYNTHETIC-2A\0');
-  const payload = Buffer.alloc(PROFILES['SYNTHETIC-2A'].size);
-  for (let index = 0; index < payload.length; index++) payload[index] = pattern[index % pattern.length];
-  return payload;
-}
-
-function createSyntheticSource(ctx, job) {
-  const root = path.resolve(ctx.sourceRoot || DEFAULT_SOURCE_ROOT);
-  fs.mkdirSync(root, { recursive: true });
-  const realRoot = fs.realpathSync(root);
-  const requested = path.resolve(job.sourceDir || path.join(realRoot, 'synthetic'));
-  if (!pathInside(realRoot, requested)) throw new Error('Synthetic-Quellverzeichnis ausserhalb des erlaubten Roots');
-  const relative = path.relative(realRoot, requested);
-  let current = realRoot;
-  for (const component of relative.split(path.sep).filter(Boolean)) {
-    current = path.join(current, component);
-    if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw new Error('Symlink im Synthetic-Quellpfad');
-    if (!fs.existsSync(current)) fs.mkdirSync(current);
-  }
-  const bin = path.join(requested, 'synthetic.bin');
-  const cue = path.join(requested, 'synthetic.cue');
-  if (!fs.existsSync(bin)) fs.writeFileSync(bin, syntheticPayload(), { flag: 'wx' });
-  if (!fs.existsSync(cue)) {
-    fs.writeFileSync(cue, 'FILE "synthetic.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n', { flag: 'wx' });
-  }
-  return { bin: bin, cue: cue };
 }
 
 function writeResult(outputPath, result) {
@@ -220,27 +174,20 @@ async function run(ctx, job, out) {
   const persistDir = ctx.persistDir || '/storage/emulated/0/sc-console';
   const effectiveJob = Object.assign({}, job || {});
   const profile = profileFor(effectiveJob);
-  if (!effectiveJob.sourceDir && profile.value.synthetic) {
-    effectiveJob.sourceDir = path.join(ctx.sourceRoot || DEFAULT_SOURCE_ROOT, 'synthetic');
-  }
   const outputPath = effectiveJob.outputPath || path.join(persistDir, 'dw1-disc-provision-result.json');
   const result = {
     ok: false,
     id: String(effectiveJob.id || ''),
     phase: '2A',
     profile: profile.name,
-    synthetic: profile.value.synthetic,
     destination: profile.value.destination,
+    remoteContentHash: 'PENDING_DW1UWP_BOOT',
     boot: 'PENDING',
     outputPath: outputPath
   };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dw1-disc-provision-'));
   let releaseXbox = null;
   try {
-    if (effectiveJob.createSynthetic === true) {
-      if (!profile.value.synthetic) throw new Error('createSynthetic ist nur fuer SYNTHETIC-2A erlaubt');
-      createSyntheticSource(ctx, effectiveJob);
-    }
     const source = await resolveSource(ctx, effectiveJob);
     result.source = await verifyLocal(source, profile.value);
     log('Lokale Disc-Pruefung bestanden: ' + profile.name + ' bytes=' + result.source.bin.size);
@@ -264,8 +211,8 @@ async function run(ctx, job, out) {
     await ctx.xboxApi.pushPath(ctx.xboxCfg || {}, source.bin, target.fullName, destination, false, 'LocalAppData');
     await ctx.xboxApi.pushPath(ctx.xboxCfg || {}, source.cue, target.fullName, destination, false, 'LocalAppData');
     result.remote = {
-      bin: await verifyRemoteFile(ctx, target, destination, result.source.bin, tmp),
-      cue: await verifyRemoteFile(ctx, target, destination, result.source.cue, tmp)
+      bin: await verifyRemoteSize(ctx, target, destination, result.source.bin),
+      cue: await verifyRemoteSize(ctx, target, destination, result.source.cue)
     };
 
     result.ok = true;
@@ -283,8 +230,8 @@ async function run(ctx, job, out) {
     writeResult(logPath, result);
     result.logPath = logPath;
     writeResult(outputPath, result);
-    out.steps.push('DW1-Disc provisioniert und per Ruecklesen verifiziert: ' + destination);
-    log('Provisionierung abgeschlossen: ' + destination + ' Ziel ' + target.fullName);
+    out.steps.push('DW1-Disc uebertragen und Zielgroesse geprueft; Inhalts-Hash beim DW1UWP-Boot ausstehend: ' + destination);
+    log('Transfer abgeschlossen, App-Boot-Hash ausstehend: ' + destination + ' Ziel ' + target.fullName);
     return result;
   } catch (error) {
     result.ok = false;
@@ -304,9 +251,7 @@ module.exports = {
   validateCue: validateCue,
   resolveSource: resolveSource,
   verifyLocal: verifyLocal,
-  verifyRemoteFile: verifyRemoteFile,
-  syntheticPayload: syntheticPayload,
-  createSyntheticSource: createSyntheticSource,
+  verifyRemoteSize: verifyRemoteSize,
   writeResult: writeResult,
   PROFILES: PROFILES,
   DEFAULT_FAMILY_PREFIX: DEFAULT_FAMILY_PREFIX,

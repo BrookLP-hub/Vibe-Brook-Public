@@ -150,42 +150,34 @@ die Autoloop.
 ## DW1-Disc-Provisionierung (Phase 2A)
 
 - Status: `GET /api/dw1/provision/status`; Start: `POST /api/dw1/provision/run`.
-  Der Start akzeptiert nur `id`, `profile`, `sourceDir` und bei ausschliesslich
-  `SYNTHETIC-2A` zusätzlich `createSynthetic: true`. Ergebnis- und Logpfade
+  Der Start akzeptiert `id`, `profile` und `sourceDir`. Ergebnis- und Logpfade
   sowie das Xbox-Zielpaket werden serverseitig festgelegt.
-- Quellen liegen ausschliesslich unter `/storage/emulated/0/DW1`. Erwartet
-  werden genau eine BIN und eine CUE im selben Verzeichnis. Die CUE muss die
-  BIN referenzieren sowie `TRACK 01 MODE2/2352` und einen gültigen `INDEX 01`
-  enthalten. Vor dem FIFO-Lock oder einem sonstigen Xbox-Zugriff werden Größe,
-  CRC32, SHA-1 und SHA-256 in einem Streaming-Durchlauf geprüft.
-- Das Profil `SLUS-01032` ist fest auf 381771936 Bytes, CRC32 `E6FDD00E` und
-  SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb` verdrahtet und schreibt
-  nach `LocalState\discs`. Ziel ist ausschliesslich `BrookLP-hub.DW1UWP`.
-- Nach dem Upload werden beide Dateien von der Xbox zurückgelesen und Größe,
-  CRC32, SHA-1 und SHA-256 erneut verglichen. Ergebnisse liegen unter
+- Standardquelle ist direkt `/storage/emulated/0/DW1`, nicht ein Unterordner.
+  Erwartet werden genau eine BIN und eine CUE im selben Verzeichnis. Die CUE
+  muss die BIN referenzieren sowie `TRACK 01 MODE2/2352` und einen gültigen
+  `INDEX 01` enthalten.
+- Ausschliesslich das Profil `SLUS-01032` ist zulässig: 381771936 Bytes, CRC32
+  `E6FDD00E`, SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb`. Vor dem
+  FIFO-Lock oder einem sonstigen Xbox-Zugriff werden Größe, CRC32, SHA-1 und
+  SHA-256 lokal in einem Streaming-Durchlauf geprüft.
+- Nach bestandener lokaler Prüfung werden BIN und CUE nach
+  `LocalState\discs` des Pakets `BrookLP-hub.DW1UWP` übertragen. Danach prüft
+  der Job nur noch die beiden Ziel-Dateigrößen über die Dateiliste; das
+  vollständige 381-MB-HTTP-Rücklesen entfällt.
+- `remoteContentHash` und `boot` bleiben `PENDING_DW1UWP_BOOT` beziehungsweise
+  `PENDING`. DW1UWP muss CRC32/SHA-1 einmalig selbst auf `LocalState` prüfen
+  und das Ergebnis in seine Result-JSON schreiben. `ok=true` belegt nur den
+  automatisierten Transfer, nicht einen verifizierten oder startenden Spiel-Boot.
+- Ergebnisse liegen unter
   `/storage/emulated/0/sc-console/dw1-disc-provision-result.json`, als Kopie
   unter `/storage/emulated/0/XboxLogs/dw1/` und als
-  `LocalState\discs\dw1-provision-result.json`. `boot` bleibt dabei `PENDING`.
-- `SYNTHETIC-2A` ist ein separater Testdatensatz und schreibt nur nach
-  `LocalState\discs-synthetic`. Ein Job kann die deterministischen Testdateien
-  selbst lokal erzeugen:
-
-```json
-{
-  "id": "synthetic-2a-1",
-  "profile": "SYNTHETIC-2A",
-  "sourceDir": "/storage/emulated/0/DW1/synthetic",
-  "createSynthetic": true
-}
-```
-
-- Der echte Transfer verwendet beispielsweise:
+  `LocalState\discs\dw1-provision-result.json`.
 
 ```json
 {
   "id": "slus-01032-5611645d",
   "profile": "SLUS-01032",
-  "sourceDir": "/storage/emulated/0/DW1/disc"
+  "sourceDir": "/storage/emulated/0/DW1"
 }
 ```
 
