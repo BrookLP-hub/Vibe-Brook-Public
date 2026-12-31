@@ -122,11 +122,12 @@ die Autoloop.
   einen eigenen Status in `dw1-autoloop.json` und einen eigenen Log-Ordner
   `/storage/emulated/0/XboxLogs/dw1/`; der FIFO-Xbox-Lock wird mit den anderen
   Loops geteilt.
-- Da `DW1UWPP` privat ist, wird ein GitHub-Token mit Leserechten für dieses
-  Repository benötigt. Er wird als `DW1_GITHUB_TOKEN` oder `dw1GithubToken`
-  in der lokalen sc-console-Konfiguration gesetzt, nie protokolliert und nur
-  an `api.github.com` beziehungsweise `github.com` gesendet; Redirect-Ziele
-  erhalten ihn nicht.
+- `DW1UWPP` ist für die nachweislich spielcodefreie Phase 1 derzeit öffentlich;
+  Release-Metadaten und Assets können deshalb ohne Token geladen werden. Sobald
+  Gamecode oder Spiel-Assets hinzukommen, muss das Repository wieder privat
+  werden. Für diesen Fall bleibt die optionale Authentifizierung über
+  `DW1_GITHUB_TOKEN` oder `dw1GithubToken` erhalten; Redirect-Ziele erhalten
+  sie nicht.
 - Pflicht-Assets sind `DW1UWP.msix`, `DW1UWP-dev.cer` und das Microsoft-VCLibs-
   Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
   die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
@@ -145,6 +146,44 @@ die Autoloop.
 - `ok=true` bedeutet nur, dass Installation, Start und Log-Pull automatisiert
   abgeschlossen wurden. Sichtbare Ausgabe, Ton, Controller-Reaktion und
   Spielbarkeit werden getrennt bewertet.
+
+## DW1-Disc-Provisionierung (Phase 2A)
+
+- Status: `GET /api/dw1/provision/status`; Start: `POST /api/dw1/provision/run`.
+  Der Start akzeptiert `id`, `profile` und `sourceDir`. Ergebnis- und Logpfade
+  sowie das Xbox-Zielpaket werden serverseitig festgelegt.
+- Standardquelle ist direkt `/storage/emulated/0/DW1`, nicht ein Unterordner.
+  Erwartet werden genau eine BIN und eine CUE im selben Verzeichnis. Die CUE
+  muss die BIN referenzieren sowie `TRACK 01 MODE2/2352` und einen gültigen
+  `INDEX 01` enthalten.
+- Ausschliesslich das Profil `SLUS-01032` ist zulässig: 381771936 Bytes, CRC32
+  `E6FDD00E`, SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb`. Vor dem
+  FIFO-Lock oder einem sonstigen Xbox-Zugriff werden Größe, CRC32, SHA-1 und
+  SHA-256 lokal in einem Streaming-Durchlauf geprüft.
+- Nach bestandener lokaler Prüfung werden BIN und CUE nach
+  `LocalState\discs` des Pakets `BrookLP-hub.DW1UWP` übertragen. Danach prüft
+  der Job nur noch die beiden Ziel-Dateigrößen über die Dateiliste; das
+  vollständige 381-MB-HTTP-Rücklesen entfällt.
+- `remoteContentHash` und `boot` bleiben `PENDING_DW1UWP_BOOT` beziehungsweise
+  `PENDING`. DW1UWP muss CRC32/SHA-1 einmalig selbst auf `LocalState` prüfen
+  und das Ergebnis in seine Result-JSON schreiben. `ok=true` belegt nur den
+  automatisierten Transfer, nicht einen verifizierten oder startenden Spiel-Boot.
+- Ergebnisse liegen unter
+  `/storage/emulated/0/sc-console/dw1-disc-provision-result.json`, als Kopie
+  unter `/storage/emulated/0/XboxLogs/dw1/` und als
+  `LocalState\discs\dw1-provision-result.json`.
+
+```json
+{
+  "id": "slus-01032-5611645d",
+  "profile": "SLUS-01032",
+  "sourceDir": "/storage/emulated/0/DW1"
+}
+```
+
+- Disc-Images werden nicht heruntergeladen und nicht ins Git, in CI-Artefakte
+  oder ins MSIX aufgenommen. Der echte Transfer und der anschließende Boot
+  sind separate Freigabe- und Verifikationsschritte.
 
 ## SCUWPP-Runtime-Provisionierung
 

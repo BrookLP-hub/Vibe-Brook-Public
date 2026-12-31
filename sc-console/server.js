@@ -413,6 +413,35 @@ const server = http.createServer(async function (req, res) {
       json(dw1AutoloopApi.status());
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/dw1/provision/status') {
+      json(dw1ProvisionStatus());
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/dw1/provision/run') {
+      if (dw1ProvisionRunning) return json({ error: 'Es laeuft bereits eine DW1-Disc-Provisionierung' }, 409);
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { return json({ error: 'Ungueltiges JSON' }, 400); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return json({ error: 'JSON-Objekt erwartet' }, 400);
+      const provision = require('./jobs/dw1-disc-provision');
+      const profile = String(data.profile || 'SLUS-01032');
+      if (!Object.prototype.hasOwnProperty.call(provision.PROFILES, profile)) return json({ error: 'Unbekanntes Disc-Profil' }, 400);
+      const id = String(data.id || ('dw1-' + Date.now()));
+      if (id.length > 128) return json({ error: 'Job-id ist zu lang' }, 400);
+      if (data.sourceDir !== undefined && (typeof data.sourceDir !== 'string' || data.sourceDir.length > 1024)) {
+        return json({ error: 'Ungueltiges sourceDir' }, 400);
+      }
+      const job = { id: id, profile: profile };
+      if (data.sourceDir) job.sourceDir = data.sourceDir;
+      dw1ProvisionRunning = true;
+      json({ ok: true, message: 'DW1-Disc-Provisionierung gestartet', status: dw1ProvisionStatus() }, 202);
+      runDw1ProvisionJob(job).catch(function (err) {
+        log('DW1-Disc-Provisionierung fehlgeschlagen: ' + ((err && err.message) || err));
+      }).finally(function () {
+        dw1ProvisionRunning = false;
+      });
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         tgTokenSet: Boolean(BOT_CFG.token),
@@ -459,6 +488,7 @@ let autoloopApi = null;
 let scuwppAutoloopApi = null;
 let scuwppProbeAutoloopApi = null;
 let dw1AutoloopApi = null;
+let dw1ProvisionRunning = false;
 const xboxLock = require('./xbox-lock')(log);
 const startupMode = require('./startup-mode');
 const scuwppProbeExclusive = startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH));
@@ -517,6 +547,30 @@ function startDw1Autoloop() {
   } catch (err) {
     log('DW1-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
+}
+async function runDw1ProvisionJob(job) {
+  const out = { job: job, steps: [], started: new Date().toISOString() };
+  const result = await require('./jobs/dw1-disc-provision').run({
+    persistDir: path.dirname(CONFIG_PATH),
+    xboxApi: xboxApi,
+    xboxCfg: XBOX_CFG,
+    acquireXboxLock: xboxLock.acquire
+  }, job, out);
+  log('DW1-Disc-Provisionierung abgeschlossen: ' + result.destination);
+  return result;
+}
+function dw1ProvisionStatus() {
+  const provision = require('./jobs/dw1-disc-provision');
+  let lastRun = null;
+  try {
+    lastRun = JSON.parse(fs.readFileSync(path.join(path.dirname(CONFIG_PATH), 'dw1-disc-provision-result.json'), 'utf8'));
+  } catch (err) {}
+  return {
+    running: dw1ProvisionRunning,
+    lastRun: lastRun,
+    sourceRoot: provision.DEFAULT_SOURCE_ROOT,
+    profiles: Object.keys(provision.PROFILES)
+  };
 }
 if (scuwppProbeExclusive) log('SCUWPP-Probe exklusiv: SC-Autoloops übersprungen; DW1 nutzt den FIFO-Xbox-Lock.');
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
