@@ -165,10 +165,13 @@ die Autoloop.
   `E6FDD00E`, SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb`. Vor dem
   FIFO-Lock oder einem sonstigen Xbox-Zugriff werden Größe, CRC32, SHA-1 und
   SHA-256 lokal in einem Streaming-Durchlauf geprüft.
-- Nach bestandener lokaler Prüfung werden BIN und CUE nach
-  `LocalState\discs` des Pakets `BrookLP-hub.DW1UWP` übertragen. Danach prüft
-  der Job nur noch die beiden Ziel-Dateigrößen über die Dateiliste; das
-  vollständige 381-MB-HTTP-Rücklesen entfällt.
+- Nach bestandener lokaler Prüfung werden BIN und CUE als STORE-ZIP mit
+  `discs/...`-Pfaden nach `LocalState` des Pakets `BrookLP-hub.DW1UWP`
+  übertragen. Das Entpacken legt den Zielordner an; einzelne Uploads in den
+  vorher nicht existierenden Ordner schlugen mit `0x80070003` fehl. Danach
+  bestätigt der Job das Entpacken mit begrenztem Polling und prüft nur noch
+  die beiden Ziel-Dateigrößen über die Dateiliste; das vollständige
+  381-MB-HTTP-Rücklesen entfällt.
 - `remoteContentHash` und `boot` bleiben `PENDING_DW1UWP_BOOT` beziehungsweise
   `PENDING`. DW1UWP muss CRC32/SHA-1 einmalig selbst auf `LocalState` prüfen
   und das Ergebnis in seine Result-JSON schreiben. `ok=true` belegt nur den
