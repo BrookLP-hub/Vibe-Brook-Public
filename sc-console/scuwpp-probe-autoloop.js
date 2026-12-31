@@ -91,7 +91,12 @@ function probeFromRelease(release, state) {
 
 function nextPollDelay(state, result) {
   if (result && result.skipped && result.busy) return 15000;
-  return Math.max(1, Number(state && state.pollMinutes) || 1) * 60000;
+  const pollMinutes = Math.max(1, Number(state && state.pollMinutes) || 1);
+  if (result && result.releaseQueryFailure) {
+    const retries = Math.max(1, Number(state && state.retries) || 1);
+    return Math.min(15, pollMinutes * Math.pow(2, retries - 1)) * 60000;
+  }
+  return pollMinutes * 60000;
 }
 
 function completedOneShot(persistDir, tag) {
@@ -194,15 +199,18 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
     running = true;
     let releaseXbox = null;
     let activeTag = '';
+    let activeStage = 'startup';
     const state = readState();
     const lines = ['SCUWPP-Probe-Runde ' + String(reason || 'auto') + ':'];
     try {
       if (ctx.acquireXboxLock) releaseXbox = await ctx.acquireXboxLock('scuwpp-probes-auto');
       if (!state.enabled) throw new Error('SCUWPP-Probe-Autoloop ist deaktiviert');
+      activeStage = 'release-query';
       const release = await latestReleaseFn(state.repo, state.tagPrefix);
       if (!release) throw new Error('Kein ' + state.tagPrefix + 'Release gefunden');
       const tag = String(release.tag_name || '');
       activeTag = tag;
+      activeStage = 'probe';
       lines.push('Release: ' + tag);
       if (state.lastFailedTag !== tag) {
         state.lastFailedTag = tag;
@@ -270,7 +278,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
         lines.push('Tag pausiert nach ' + state.retries + ' Fehlversuchen; ein neuer Tag reaktiviert automatisch.');
       }
       writeState(state);
-      return { ok: false, error: message, lines: lines, summary: lines.join('\n') };
+      return { ok: false, error: message, releaseQueryFailure: activeStage === 'release-query', lines: lines, summary: lines.join('\n') };
     } finally {
       if (releaseXbox) releaseXbox();
       running = false;
@@ -278,6 +286,7 @@ module.exports = function createScuwppProbeAutoloop(ctx) {
   }
 
   async function notifyRound(reason, result) {
+    if (reason === 'auto' && result && result.releaseQueryFailure && Number(readState().retries || 0) > 1) return;
     const text = (result && result.summary) || (result && result.lines ? result.lines.join('\n') : '') || String((result && result.error) || 'unbekannt');
     await notify(text);
   }
