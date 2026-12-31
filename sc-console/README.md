@@ -122,11 +122,12 @@ die Autoloop.
   einen eigenen Status in `dw1-autoloop.json` und einen eigenen Log-Ordner
   `/storage/emulated/0/XboxLogs/dw1/`; der FIFO-Xbox-Lock wird mit den anderen
   Loops geteilt.
-- Da `DW1UWPP` privat ist, wird ein GitHub-Token mit Leserechten für dieses
-  Repository benötigt. Er wird als `DW1_GITHUB_TOKEN` oder `dw1GithubToken`
-  in der lokalen sc-console-Konfiguration gesetzt, nie protokolliert und nur
-  an `api.github.com` beziehungsweise `github.com` gesendet; Redirect-Ziele
-  erhalten ihn nicht.
+- `DW1UWPP` ist für die nachweislich spielcodefreie Phase 1 derzeit öffentlich;
+  Release-Metadaten und Assets können deshalb ohne Token geladen werden. Sobald
+  Gamecode oder Spiel-Assets hinzukommen, muss das Repository wieder privat
+  werden. Für diesen Fall bleibt die optionale Authentifizierung über
+  `DW1_GITHUB_TOKEN` oder `dw1GithubToken` erhalten; Redirect-Ziele erhalten
+  sie nicht.
 - Pflicht-Assets sind `DW1UWP.msix`, `DW1UWP-dev.cer` und das Microsoft-VCLibs-
   Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
   die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
@@ -145,6 +146,52 @@ die Autoloop.
 - `ok=true` bedeutet nur, dass Installation, Start und Log-Pull automatisiert
   abgeschlossen wurden. Sichtbare Ausgabe, Ton, Controller-Reaktion und
   Spielbarkeit werden getrennt bewertet.
+
+## DW1-Disc-Provisionierung (Phase 2A)
+
+- Status: `GET /api/dw1/provision/status`; Start: `POST /api/dw1/provision/run`.
+  Der Start akzeptiert nur `id`, `profile`, `sourceDir` und bei ausschliesslich
+  `SYNTHETIC-2A` zusätzlich `createSynthetic: true`. Ergebnis- und Logpfade
+  sowie das Xbox-Zielpaket werden serverseitig festgelegt.
+- Quellen liegen ausschliesslich unter `/storage/emulated/0/DW1`. Erwartet
+  werden genau eine BIN und eine CUE im selben Verzeichnis. Die CUE muss die
+  BIN referenzieren sowie `TRACK 01 MODE2/2352` und einen gültigen `INDEX 01`
+  enthalten. Vor dem FIFO-Lock oder einem sonstigen Xbox-Zugriff werden Größe,
+  CRC32, SHA-1 und SHA-256 in einem Streaming-Durchlauf geprüft.
+- Das Profil `SLUS-01032` ist fest auf 381771936 Bytes, CRC32 `E6FDD00E` und
+  SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb` verdrahtet und schreibt
+  nach `LocalState\discs`. Ziel ist ausschliesslich `BrookLP-hub.DW1UWP`.
+- Nach dem Upload werden beide Dateien von der Xbox zurückgelesen und Größe,
+  CRC32, SHA-1 und SHA-256 erneut verglichen. Ergebnisse liegen unter
+  `/storage/emulated/0/sc-console/dw1-disc-provision-result.json`, als Kopie
+  unter `/storage/emulated/0/XboxLogs/dw1/` und als
+  `LocalState\discs\dw1-provision-result.json`. `boot` bleibt dabei `PENDING`.
+- `SYNTHETIC-2A` ist ein separater Testdatensatz und schreibt nur nach
+  `LocalState\discs-synthetic`. Ein Job kann die deterministischen Testdateien
+  selbst lokal erzeugen:
+
+```json
+{
+  "id": "synthetic-2a-1",
+  "profile": "SYNTHETIC-2A",
+  "sourceDir": "/storage/emulated/0/DW1/synthetic",
+  "createSynthetic": true
+}
+```
+
+- Der echte Transfer verwendet beispielsweise:
+
+```json
+{
+  "id": "slus-01032-5611645d",
+  "profile": "SLUS-01032",
+  "sourceDir": "/storage/emulated/0/DW1/disc"
+}
+```
+
+- Disc-Images werden nicht heruntergeladen und nicht ins Git, in CI-Artefakte
+  oder ins MSIX aufgenommen. Der echte Transfer und der anschließende Boot
+  sind separate Freigabe- und Verifikationsschritte.
 
 ## SCUWPP-Runtime-Provisionierung
 
