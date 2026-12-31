@@ -530,3 +530,151 @@ test('Boot-Pass screenshotet sofort und akzeptiert den fehlenden nativen Endmark
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('D02-Retry stoppt nur die Ziel-App und startet nach Erfolg das neue Paket', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    delete probe.framework;
+    probe.requireInstallSuccess = true;
+    probe.installMaxAttempts = 3;
+    probe.installRetryDelayMs = 5000;
+    harness.addApp('BrookLP-hub.SCUWPPGLProbe', '0.1.3.0');
+    let attempts = 0;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      const names = files.map(function (file) { return path.basename(file); });
+      harness.calls.install.push(names);
+      attempts += 1;
+      if (attempts < 3) return { ok: false, message: '0x80073D02: resources held by Microsoft.Xbox.DevHome' };
+      harness.addApp('BrookLP-hub.SCUWPPGLProbe', '0.1.4.0');
+      return { ok: true, message: 'GL.msix installiert' };
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, true, JSON.stringify(record));
+    assert.equal(attempts, 3);
+    assert.equal(harness.calls.launch.length, 1);
+    assert.match(harness.calls.launch[0].pfn, /SCUWPPGLProbe_0\.1\.4\.0/);
+    assert.ok(harness.calls.kill.length >= 3);
+    assert.ok(harness.calls.kill.every(function (pfn) { return pfn.indexOf('SCUWPPGLProbe') >= 0 && pfn.indexOf('DevHome') < 0; }));
+    assert.ok(harness.calls.sleeps.filter(function (ms) { return ms === 5000; }).length >= 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('D02 nach ausgeschöpftem Retry startet kein altes Hauptpaket', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    delete probe.framework;
+    probe.requireInstallSuccess = true;
+    probe.installMaxAttempts = 2;
+    probe.installRetryDelayMs = 1000;
+    harness.addApp('BrookLP-hub.SCUWPPGLProbe', '0.1.3.0');
+    let attempts = 0;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      harness.calls.install.push(files.map(function (file) { return path.basename(file); }));
+      attempts += 1;
+      return { ok: false, message: '0x80073D02: resources held by Microsoft.Xbox.DevHome' };
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, false, JSON.stringify(record));
+    assert.equal(attempts, 2);
+    assert.match(record.error, /altes Paket wird nicht gestartet/);
+    assert.equal(harness.calls.launch.length, 0);
+    assert.ok(harness.calls.kill.every(function (pfn) { return pfn.indexOf('SCUWPPGLProbe') >= 0 && pfn.indexOf('DevHome') < 0; }));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('D02-Framework-Retry verlangt ein ausreichend neues installiertes Framework', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    probe.requireInstallSuccess = true;
+    probe.installMaxAttempts = 2;
+    probe.installRetryDelayMs = 1000;
+    harness.addApp('Microsoft.VCLibs.140.00', '14.0.9.0');
+    let frameworkAttempts = 0;
+    const install = harness.ctx.xboxApi.installAppx;
+    harness.ctx.xboxApi.installAppx = async function (cfg, files) {
+      if (path.basename(files[0]) === 'Microsoft.VCLibs.appx') {
+        harness.calls.install.push(['Microsoft.VCLibs.appx']);
+        frameworkAttempts += 1;
+        return { ok: false, message: '0x80073D02: resources held by Microsoft.Xbox.DevHome' };
+      }
+      return install(cfg, files);
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, false, JSON.stringify(record));
+    assert.equal(frameworkAttempts, 2);
+    assert.match(record.error, /Framework-Installation nach begrenztem Retry fehlgeschlagen/);
+    assert.equal(record.framework.ok, false);
+    assert.equal(harness.calls.launch.length, 0);
+    assert.equal(harness.calls.install.some(function (names) { return names[0] === 'GL.msix'; }), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Optionale Disc-JSON überdeckt einen frühen Terminfehler nicht', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    delete probe.framework;
+    probe.resultFiles = ['scuwpp-gl-result.txt', 'dw1-disc-result.json'];
+    probe.optionalResultFiles = ['dw1-disc-result.json'];
+    probe.successResultFiles = ['scuwpp-gl-result.txt', 'dw1-disc-result.json'];
+    probe.failureMarkers = ['DW1UWP-FATAL'];
+    probe.successMarkers = ['DW1UWP-RUNTIME-OK'];
+    harness.ctx.xboxApi.readFile = async function (cfg, folder, pfn, sub, name) {
+      if (name === 'scuwpp-probe-mode.txt') throw new Error('HTTP 404');
+      return { content: 'DW1UWP-FATAL: graphics initialization failed\n' };
+    };
+    const readFileFull = harness.ctx.xboxApi.readFileFull;
+    harness.ctx.xboxApi.readFileFull = async function (cfg, folder, pfn, sub, name, local) {
+      if (name === 'dw1-disc-result.json') throw new Error('HTTP 404');
+      return readFileFull(cfg, folder, pfn, sub, name, local);
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, false, JSON.stringify(record));
+    assert.match(record.error, /graphics initialization failed/);
+    assert.doesNotMatch(record.error, /Resultdateien fehlen/);
+    assert.match(record.resultFiles['dw1-disc-result.json'].error, /HTTP 404/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Fehlende Disc-JSON macht einen ansonsten erfolgreichen Lauf ungueltig', async function () {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probes-test-'));
+  try {
+    const harness = makeHarness(tmp);
+    const job = makeJob(tmp);
+    const probe = job.probes[0];
+    delete probe.framework;
+    probe.resultFiles = ['scuwpp-gl-result.txt', 'dw1-disc-result.json'];
+    probe.optionalResultFiles = ['dw1-disc-result.json'];
+    probe.successResultFiles = ['scuwpp-gl-result.txt', 'dw1-disc-result.json'];
+    harness.ctx.xboxApi.readFile = async function () { throw new Error('HTTP 404'); };
+    const readFileFull = harness.ctx.xboxApi.readFileFull;
+    harness.ctx.xboxApi.readFileFull = async function (cfg, folder, pfn, sub, name, local) {
+      if (name === 'dw1-disc-result.json') throw new Error('HTTP 404');
+      return readFileFull(cfg, folder, pfn, sub, name, local);
+    };
+    const record = await probes.runProbe(harness.ctx, job.repo, probe);
+    assert.equal(record.ok, false, JSON.stringify(record));
+    assert.match(record.error, /Resultdateien fehlen: dw1-disc-result.json/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

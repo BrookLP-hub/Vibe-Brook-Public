@@ -125,6 +125,33 @@ async function listApps(ctx) {
   return (res && res.apps) || [];
 }
 
+function isPackagesInUse(result) {
+  return /0x80073D02|-2147009278/i.test(String((result && result.message) || ''));
+}
+
+async function installWithRetry(ctx, probe, record, filePaths, label) {
+  const maxAttempts = probe.installMaxAttempts === undefined ? 1 : Number(probe.installMaxAttempts);
+  const retryDelayMs = probe.installRetryDelayMs === undefined ? 5000 : Number(probe.installRetryDelayMs);
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) throw new Error('installMaxAttempts ungueltig');
+  if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 30000) throw new Error('installRetryDelayMs ungueltig');
+  const sleepFn = ctx.sleep || sleep;
+  let result = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    result = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, filePaths);
+    if (!isPackagesInUse(result) || attempt === maxAttempts) return result;
+    record.steps.push(label + ': 0x80073D02 bei Versuch ' + attempt + '/' + maxAttempts + '; Retry nach ' + retryDelayMs + ' ms');
+    try {
+      const apps = await listApps(ctx);
+      const target = selectPackage(apps, probe.familyPrefix);
+      if (target && target.fullName) await ctx.xboxApi.killApp(ctx.xboxCfg || {}, target.fullName);
+    } catch (e) {
+      record.steps.push(label + ': Ziel-App-Stopp vor Retry fehlgeschlagen: ' + String((e && e.message) || e));
+    }
+    await sleepFn(retryDelayMs);
+  }
+  return result;
+}
+
 const TERMINAL_FAILURE_MARKERS = [
   'SCUWPP-RENDER-FAIL',
   'SCUWPP-ENGINE-SDL-FAIL',
@@ -241,6 +268,15 @@ async function clearPreviousResults(ctx, probe, record) {
   if (deleted) record.steps.push('Alte Probe-Ergebnisdateien entfernt: ' + deleted);
 }
 
+function missingResultFiles(probe, record, success) {
+  const optional = new Set(probe.optionalResultFiles || []);
+  const successFiles = new Set(probe.successResultFiles || probe.resultFiles || []);
+  return Object.keys(record.resultFiles || {}).filter(function (name) {
+    if (!record.resultFiles[name] || !record.resultFiles[name].error) return false;
+    return success ? successFiles.has(name) : !optional.has(name);
+  });
+}
+
 async function stopAndPull(ctx, probe, record) {
   const sleepFn = ctx.sleep || sleep;
   try { await ctx.xboxApi.killApp(ctx.xboxCfg || {}, record.pfn); } catch (e) {}
@@ -268,7 +304,7 @@ async function stopAndPull(ctx, probe, record) {
     return line.indexOf(String(probe.markerPrefix || '=== SCUWPP Spike')) >= 0;
   }).slice(-20);
   record.markers = Array.from(new Set((record.markers || []).concat(finalMarkers))).slice(-20);
-  const missing = Object.keys(record.resultFiles).filter(function (name) { return record.resultFiles[name].error; });
+  const missing = missingResultFiles(probe, record, Boolean(record.terminalSuccess));
   if (missing.length) throw new Error('Resultdateien fehlen: ' + missing.join(', '));
   if (!finalMarkers.length && !record.terminalFailure && !record.terminalSuccess) throw new Error('Finaler Probe-Marker fehlt: ' + probe.markerPrefix);
 }
@@ -300,14 +336,34 @@ async function runProbe(ctx, repo, probe) {
       } else {
         const frameworkPath = path.join(tmp, framework.asset);
         const sha = await downloadVerified(assetUrl(repo, probe.tag, framework), frameworkPath, framework.expectedSha256, download);
-        const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [frameworkPath]);
+        const inst = await installWithRetry(ctx, probe, record, [frameworkPath], 'Framework');
         const message = String((inst && inst.message) || 'unbekannt');
         if (inst && inst.ok === true) {
           record.framework = { ok: true, sha256: sha, install: inst };
           record.steps.push('Framework installiert');
-        } else if (/0x80073D02|-2147009278/i.test(message)) {
-          record.framework = { skipped: true, reason: 'ERROR_PACKAGES_IN_USE', sha256: sha, install: inst };
-          record.steps.push('Framework in Benutzung; Redeploy als vorhanden übersprungen');
+        } else if (isPackagesInUse(inst)) {
+          let currentApps = [];
+          let current = null;
+          if (probe.requireInstallSuccess) {
+            try { currentApps = await listApps(ctx); } catch (e) {}
+            current = selectPackage(currentApps, framework.familyPrefix);
+          }
+          if (!probe.requireInstallSuccess || (current && compareVersions(packageVersion(current), framework.minVersion) >= 0)) {
+            record.framework = {
+              skipped: true,
+              reason: 'ERROR_PACKAGES_IN_USE',
+              sha256: sha,
+              install: inst,
+              pfn: current && current.fullName,
+              version: current && packageVersion(current)
+            };
+            record.steps.push(probe.requireInstallSuccess ?
+              'Framework in Benutzung; ausreichend neues Framework als vorhanden bestätigt' :
+              'Framework in Benutzung; Redeploy als vorhanden übersprungen');
+          } else {
+            record.framework = { ok: false, sha256: sha, install: inst };
+            throw new Error('Framework-Installation nach begrenztem Retry fehlgeschlagen: ' + message);
+          }
         } else {
           let currentApps = [];
           try { currentApps = await listApps(ctx); } catch (e) {}
@@ -336,8 +392,11 @@ async function runProbe(ctx, repo, probe) {
     const certPath = path.join(tmp, probe.cert.asset);
     record.msixSha256 = await downloadVerified(assetUrl(repo, probe.tag, probe.msix), msixPath, probe.msix.expectedSha256, download);
     record.certSha256 = await downloadVerified(assetUrl(repo, probe.tag, probe.cert), certPath, probe.cert.expectedSha256, download);
-    const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [msixPath, certPath]);
+    const inst = await installWithRetry(ctx, probe, record, [msixPath, certPath], 'MSIX');
     record.install = inst;
+    if (probe.requireInstallSuccess && (!inst || inst.ok !== true)) {
+      throw new Error('MSIX-Installation nach begrenztem Retry fehlgeschlagen; ein eventuell altes Paket wird nicht gestartet: ' + String((inst && inst.message) || 'unbekannt'));
+    }
     apps = await listApps(ctx);
     const app = selectPackage(apps, probe.familyPrefix);
     if (!app || !app.fullName) {
@@ -404,6 +463,8 @@ async function runProbe(ctx, repo, probe) {
       return record;
     }
     await stopAndPull(ctx, probe, record);
+    const missingSuccess = missingResultFiles(probe, record, true);
+    if (missingSuccess.length) throw new Error('Resultdateien fehlen: ' + missingSuccess.join(', '));
     record.ok = true;
     record.steps.push('Logs und Resultdateien gesichert');
   } catch (e) {
@@ -466,6 +527,9 @@ module.exports = {
   run: run,
   runProbe: runProbe,
   selectPackage: selectPackage,
+  isPackagesInUse: isPackagesInUse,
+  installWithRetry: installWithRetry,
+  missingResultFiles: missingResultFiles,
   compareVersions: compareVersions,
   packageVersion: packageVersion,
   releaseUrl: releaseUrl,

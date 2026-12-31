@@ -67,7 +67,12 @@ test('DW1-Probekonfiguration enthaelt eigene Dateien, Marker und geprüfte Diges
   assert.equal(probe.msix.url, apiUrl);
   assert.equal(probes.assetUrl('BrookLP-hub/DW1UWPP', probe.tag, probe.msix), apiUrl);
   assert.equal(probe.cert.expectedSha256, sha('cert-dw1-93434dc'));
-  assert.deepEqual(probe.resultFiles, ['dw1-result.txt']);
+  assert.deepEqual(probe.resultFiles, ['dw1-result.txt', 'dw1-disc-result.json']);
+  assert.deepEqual(probe.optionalResultFiles, ['dw1-disc-result.json']);
+  assert.deepEqual(probe.successResultFiles, ['dw1-result.txt', 'dw1-disc-result.json']);
+  assert.equal(probe.installMaxAttempts, 3);
+  assert.equal(probe.installRetryDelayMs, 5000);
+  assert.equal(probe.requireInstallSuccess, true);
   assert.equal(probe.markerPrefix, '=== DW1UWP runtime probe end:');
   assert.equal(probe.logFile, 'dw1.log');
   assert.equal(probe.modeFile, 'dw1-probe-mode.txt');
@@ -264,7 +269,12 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
     screenshotsAtSeconds: [],
     failurePollSeconds: 1,
     markerPrefix: '=== DW1UWP runtime probe end:',
-    resultFiles: ['dw1-result.txt'],
+    resultFiles: ['dw1-result.txt', 'dw1-disc-result.json'],
+    optionalResultFiles: ['dw1-disc-result.json'],
+    successResultFiles: ['dw1-result.txt', 'dw1-disc-result.json'],
+    installMaxAttempts: 3,
+    installRetryDelayMs: 5000,
+    requireInstallSuccess: true,
     logFile: 'dw1.log',
     modeFile: 'dw1-probe-mode.txt',
     defaultMode: 'runtime',
@@ -293,7 +303,7 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
       launchApp: async function () { return { ok: true }; },
       screenshot: async function (cfg, out) { fs.writeFileSync(out, 'png'); return { ok: true }; },
       readFile: async function (cfg, folder, pfn, sub, name) {
-        if (name === 'dw1-result.txt') return { content: 'DW1UWP-RUNTIME-OK memoryLimitMB=5120 gamepads=1 localState=PASS\n' };
+        if (name === 'dw1-result.txt') return { content: 'DW1UWP-RUNTIME-OK memoryLimitMB=5120 gamepads=1 localState=PASS disc=PASS graphics=PASS presentCount=1\n' };
         throw new Error('HTTP 404 not found');
       },
       pullLogs: async function () {
@@ -303,7 +313,10 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
         return { ok: true, dir: dir, files: [{ name: 'dw1.log', local: logPath, ok: true }] };
       },
       readFileFull: async function (cfg, folder, pfn, sub, name, local) {
-        fs.writeFileSync(local, 'DW1UWP-RUNTIME-OK memoryLimitMB=5120 gamepads=1 localState=PASS\n');
+        const content = name === 'dw1-disc-result.json' ?
+          '{"ok":true,"bytes":381771936,"sectors":162318,"crc32":"E6FDD00E","sha1":"5611645da66183e30d11fb6c11a2784ff47e1fdb","boot":"SLUS_010.32","error":""}\n' :
+          'DW1UWP-RUNTIME-OK memoryLimitMB=5120 gamepads=1 localState=PASS disc=PASS graphics=PASS presentCount=1\n';
+        fs.writeFileSync(local, content);
         return { ok: true };
       }
     }
@@ -315,6 +328,8 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
     assert.equal(record.probeMode, 'runtime');
     assert.equal(record.terminalSuccess.success, true);
     assert.equal(record.resultFiles['dw1-result.txt'].truncated, false);
+    assert.equal(record.resultFiles['dw1-disc-result.json'].truncated, false);
+    assert.match(record.resultFiles['dw1-disc-result.json'].content, /"crc32":"E6FDD00E"/);
     assert.ok(record.screenshots[0].indexOf('dw1-dw1-93434dc-') >= 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

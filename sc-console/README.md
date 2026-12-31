@@ -132,10 +132,17 @@ die Autoloop.
   Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
   die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
   `dw1-build-info.txt` werden ebenfalls im Release abgelegt.
-- Die App schreibt `dw1.log` und `dw1-result.txt` in ihr eigenes `LocalState`.
-  `DW1UWP-FATAL` bricht die Runde sofort ab; `DW1UWP-RUNTIME-OK` und später
-  `DW1UWP-BOOT-PASS` gelten als terminale Erfolgsmarker. Vor dem Start wird
-  nur die alte DW1-Ergebnisdatei entfernt.
+- Die App schreibt `dw1.log`, `dw1-result.txt` und `dw1-disc-result.json` in ihr
+  eigenes `LocalState`; der Runner sammelt alle drei Dateien ein. Die Disc-JSON ist
+  bei einem erfolgreichen Lauf Pflicht, bei einem frühen Abbruch aber optional,
+  damit sie die ursprüngliche Fehlerursache nicht überdeckt. `DW1UWP-FATAL` bricht
+  die Runde sofort ab; `DW1UWP-RUNTIME-OK` und später `DW1UWP-BOOT-PASS` gelten als
+  terminale Erfolgsmarker. Vor dem Start werden nur die alten DW1-Ergebnisdateien
+  entfernt.
+- Bei `0x80073D02` sind höchstens drei Installationsversuche mit 5 Sekunden Pause
+  vorgesehen. Vor einem Retry wird ausschließlich die DW1-Ziel-App gestoppt, niemals
+  Dev Home oder eine andere App. Nach ausgeschöpftem Retry bricht DW1 ab, statt ein
+  möglicherweise altes registriertes Paket als erfolgreichen Update-Lauf zu starten.
 - Normalmodus: 90 Sekunden, Screenshots nach 20/60 Sekunden. Liegt in
   `LocalState\dw1-probe-mode.txt` der Modus `boot`, gelten die 900-Sekunden-
   Grenze und die Screenshots bei 20/60/180/600/840 Sekunden. Der Boot-Modus ist
@@ -172,10 +179,12 @@ die Autoloop.
   bestätigt der Job das Entpacken mit begrenztem Polling und prüft nur noch
   die beiden Ziel-Dateigrößen über die Dateiliste; das vollständige
   381-MB-HTTP-Rücklesen entfällt.
-- `remoteContentHash` und `boot` bleiben `PENDING_DW1UWP_BOOT` beziehungsweise
-  `PENDING`. DW1UWP muss CRC32/SHA-1 einmalig selbst auf `LocalState` prüfen
-  und das Ergebnis in seine Result-JSON schreiben. `ok=true` belegt nur den
-  automatisierten Transfer, nicht einen verifizierten oder startenden Spiel-Boot.
+- `remoteContentHash` und `boot` blieben im Provisionierungsergebnis bewusst
+  `PENDING_DW1UWP_BOOT` beziehungsweise `PENDING`; das damalige `ok=true` belegte
+  nur den Transfer. Die anschließende lokale Prüfung in DW1UWP ist mit Release
+  `dw1-30b9257` auf der Xbox bestanden: 381771936 Bytes, 162318 Sektoren, CRC32
+  `E6FDD00E`, SHA-1 `5611645da66183e30d11fb6c11a2784ff47e1fdb`, Boot
+  `SLUS_010.32` und `disc=PASS`. Das ist weiterhin kein Beleg für einen Spiel-Boot.
 - Ergebnisse liegen unter
   `/storage/emulated/0/sc-console/dw1-disc-provision-result.json`, als Kopie
   unter `/storage/emulated/0/XboxLogs/dw1/` und als
