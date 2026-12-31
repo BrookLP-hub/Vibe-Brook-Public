@@ -4,6 +4,7 @@
   "xboxUser": "",
   "xboxPass": "",
   "romDir": "/storage/emulated/0/Roms",
+  "dw1GithubToken": "",
   "tgToken": "",
   "tgChatId": ""
 }
