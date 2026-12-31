@@ -518,7 +518,7 @@ function startDw1Autoloop() {
     log('DW1-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
-if (scuwppProbeExclusive) log('SCUWPP-Probe exklusiv: andere Autoloops beim Start übersprungen.');
+if (scuwppProbeExclusive) log('SCUWPP-Probe exklusiv: SC-Autoloops übersprungen; DW1 nutzt den FIFO-Xbox-Lock.');
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
 } else {
@@ -526,7 +526,7 @@ if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   startScuwppProbeAutoloop();
 }
 if (!scuwppProbeExclusive) startScuwppAutoloop();
-if (!scuwppProbeExclusive) startDw1Autoloop();
+startDw1Autoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
@@ -539,7 +539,7 @@ try {
       startAutoloop();
     }
     if (!scuwppProbeAutoloopApi) startScuwppProbeAutoloop();
-    if (!dw1AutoloopApi && !startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH))) startDw1Autoloop();
+    if (!dw1AutoloopApi) startDw1Autoloop();
   }).catch(function (e) { log('Einmal-Job fehlgeschlagen: ' + ((e && e.message) || e)); });
 } catch (err) {
   log('Einmal-Job-Runner nicht verfuegbar: ' + ((err && err.message) || err));
