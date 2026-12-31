@@ -44,13 +44,27 @@ function appId(app, family) {
 
 function releaseUrl(repo, tag, asset) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) throw new Error('Ungueltiges Repo: ' + repo);
-  if (!/^spike[0-9]+-[0-9a-f]{7,}$/i.test(String(tag || ''))) throw new Error('Ungueltiger Release-Tag: ' + tag);
+  if (!/^(?:spike[0-9]+|dw1)-[0-9a-f]{7,}$/i.test(String(tag || ''))) throw new Error('Ungueltiger Release-Tag: ' + tag);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(String(asset || ''))) throw new Error('Ungueltiger Asset-Name: ' + asset);
   return 'https://github.com/' + String(repo).split('/').map(encodeURIComponent).join('/') +
     '/releases/download/' + encodeURIComponent(tag) + '/' + encodeURIComponent(asset);
 }
 
-function downloadFile(url, dest, redirects) {
+function assetUrl(repo, tag, asset) {
+  const candidate = String((asset && asset.url) || '');
+  if (candidate) {
+    let parsed;
+    try { parsed = new URL(candidate); } catch (e) { throw new Error('Ungueltige Asset-URL'); }
+    if (parsed.protocol === 'https:' && parsed.hostname === 'api.github.com' &&
+        /^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\/assets\/\d+$/.test(parsed.pathname)) {
+      return candidate;
+    }
+    throw new Error('Ungueltige Asset-URL: ' + candidate);
+  }
+  return releaseUrl(repo, tag, String((asset && asset.asset) || ''));
+}
+
+function downloadFile(url, dest, redirects, token) {
   const count = redirects || 0;
   return new Promise(function (resolve, reject) {
     let parsed;
@@ -59,7 +73,12 @@ function downloadFile(url, dest, redirects) {
       reject(new Error('Nur HTTPS-Downloads sind erlaubt: ' + url));
       return;
     }
-    const req = https.get(parsed, { headers: { 'User-Agent': 'sc-console-scuwpp-probes' } }, function (res) {
+    const headers = { 'User-Agent': 'sc-console-scuwpp-probes' };
+    if (token && (parsed.hostname === 'github.com' || parsed.hostname === 'api.github.com')) {
+      headers.Authorization = 'Bearer ' + String(token);
+    }
+    if (parsed.hostname === 'api.github.com') headers.Accept = 'application/octet-stream';
+    const req = https.get(parsed, { headers: headers }, function (res) {
       const status = res.statusCode || 0;
       if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
         res.resume();
@@ -69,7 +88,7 @@ function downloadFile(url, dest, redirects) {
         }
         let next;
         try { next = new URL(res.headers.location, parsed).toString(); } catch (e) { reject(e); return; }
-        downloadFile(next, dest, count + 1).then(resolve, reject);
+        downloadFile(next, dest, count + 1, token).then(resolve, reject);
         return;
       }
       if (status !== 200) {
@@ -158,14 +177,20 @@ async function pollTerminalFailure(ctx, probe, record) {
   return null;
 }
 
-async function readProbeMode(ctx, record) {
-  if (typeof ctx.xboxApi.readFile !== 'function') return 'render';
+async function readProbeMode(ctx, probe, record) {
+  if (record === undefined) {
+    record = probe;
+    probe = {};
+  }
+  const defaultMode = String((probe && probe.defaultMode) || 'render');
+  const modeFile = String((probe && probe.modeFile) || 'scuwpp-probe-mode.txt');
+  if (typeof ctx.xboxApi.readFile !== 'function') return defaultMode;
   try {
-    const result = await ctx.xboxApi.readFile(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', 'scuwpp-probe-mode.txt');
-    return String((result && result.content) || 'render').trim().toLowerCase() || 'render';
+    const result = await ctx.xboxApi.readFile(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', modeFile);
+    return String((result && result.content) || defaultMode).trim().toLowerCase() || defaultMode;
   } catch (e) {
     const message = String((e && e.message) || e);
-    if (/HTTP 404|not found|nicht gefunden/i.test(message)) return 'render';
+    if (/HTTP 404|not found|nicht gefunden/i.test(message)) return defaultMode;
     throw new Error('Probe-Modus nicht lesbar: ' + message);
   }
 }
@@ -186,7 +211,8 @@ function probeTiming(probe, mode) {
 }
 
 async function captureScreenshot(ctx, probe, record, at) {
-  const shot = path.join(record.saveRoot, 'scuwpp-' + probe.tag + '-' + Date.now() + '.png');
+  const prefix = String(probe.screenshotPrefix || 'scuwpp').replace(/[^A-Za-z0-9._-]/g, '');
+  const shot = path.join(record.saveRoot, prefix + '-' + probe.tag + '-' + Date.now() + '.png');
   try {
     await ctx.xboxApi.screenshot(ctx.xboxCfg || {}, shot);
     record.screenshots.push(shot);
@@ -234,8 +260,9 @@ async function stopAndPull(ctx, probe, record) {
       record.resultFiles[name] = { error: String((e && e.message) || e) };
     }
   }
-  const logFile = (pulled.files || []).find(function (f) { return f && f.ok && /scuwpp\.log/i.test(f.name || ''); });
-  const logPath = logFile && logFile.local ? logFile.local : path.join(pulled.dir, 'scuwpp.log');
+  const logName = String(probe.logFile || 'scuwpp.log');
+  const logFile = (pulled.files || []).find(function (f) { return f && f.ok && String(f.name || '').toLowerCase().indexOf(logName.toLowerCase()) >= 0; });
+  const logPath = logFile && logFile.local ? logFile.local : path.join(pulled.dir, logName);
   const text = fs.readFileSync(logPath, 'utf8');
   const finalMarkers = text.split(/\r?\n/).filter(function (line) {
     return line.indexOf(String(probe.markerPrefix || '=== SCUWPP Spike')) >= 0;
@@ -249,7 +276,9 @@ async function stopAndPull(ctx, probe, record) {
 async function runProbe(ctx, repo, probe) {
   const record = { tag: probe.tag, ok: false, screenshots: [], screenshotErrors: [], steps: [] };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scuwpp-probe-'));
-  const download = ctx.downloadFile || downloadFile;
+  const download = ctx.downloadFile || function (url, dest) {
+    return downloadFile(url, dest, 0, ctx.githubToken || '');
+  };
   const sleepFn = ctx.sleep || sleep;
   record.saveRoot = probe.saveRoot || '/storage/emulated/0/XboxLogs';
   try {
@@ -270,7 +299,7 @@ async function runProbe(ctx, repo, probe) {
         record.framework = { skipped: true, pfn: installed.fullName, version: packageVersion(installed) };
       } else {
         const frameworkPath = path.join(tmp, framework.asset);
-        const sha = await downloadVerified(releaseUrl(repo, probe.tag, framework.asset), frameworkPath, framework.expectedSha256, download);
+        const sha = await downloadVerified(assetUrl(repo, probe.tag, framework), frameworkPath, framework.expectedSha256, download);
         const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [frameworkPath]);
         const message = String((inst && inst.message) || 'unbekannt');
         if (inst && inst.ok === true) {
@@ -305,8 +334,8 @@ async function runProbe(ctx, repo, probe) {
 
     const msixPath = path.join(tmp, probe.msix.asset);
     const certPath = path.join(tmp, probe.cert.asset);
-    record.msixSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.msix.asset), msixPath, probe.msix.expectedSha256, download);
-    record.certSha256 = await downloadVerified(releaseUrl(repo, probe.tag, probe.cert.asset), certPath, probe.cert.expectedSha256, download);
+    record.msixSha256 = await downloadVerified(assetUrl(repo, probe.tag, probe.msix), msixPath, probe.msix.expectedSha256, download);
+    record.certSha256 = await downloadVerified(assetUrl(repo, probe.tag, probe.cert), certPath, probe.cert.expectedSha256, download);
     const inst = await ctx.xboxApi.installAppx(ctx.xboxCfg || {}, [msixPath, certPath]);
     record.install = inst;
     apps = await listApps(ctx);
@@ -318,7 +347,7 @@ async function runProbe(ctx, repo, probe) {
     record.pfn = app.fullName;
     record.family = app.familyName || probe.familyPrefix;
     record.version = packageVersion(app);
-    const timing = probeTiming(probe, await readProbeMode(ctx, record));
+    const timing = probeTiming(probe, await readProbeMode(ctx, probe, record));
     record.probeMode = timing.mode;
     const runSeconds = timing.runSeconds;
     const shots = timing.shots;
@@ -364,7 +393,7 @@ async function runProbe(ctx, repo, probe) {
         return record;
       }
       record.terminalFailure = terminal;
-      record.error = 'Java-Probe vorzeitig beendet in ' + terminal.file + ': ' + terminal.line;
+      record.error = 'Probe vorzeitig beendet in ' + terminal.file + ': ' + terminal.line;
       record.steps.push(record.error);
       try {
         await stopAndPull(ctx, probe, record);
@@ -440,6 +469,7 @@ module.exports = {
   compareVersions: compareVersions,
   packageVersion: packageVersion,
   releaseUrl: releaseUrl,
+  assetUrl: assetUrl,
   downloadFile: downloadFile,
   downloadVerified: downloadVerified,
   findTerminalFailure: findTerminalFailure,

@@ -42,6 +42,8 @@ const BOT_CFG = {
   chatId: String(process.env.SC_TG_CHAT_ID || config.tgChatId || '').trim()
 };
 
+const DW1_GITHUB_TOKEN = String(process.env.DW1_GITHUB_TOKEN || config.dw1GithubToken || '').trim();
+
 const XBOX_CFG = {
   host: String(process.env.XBOX_HOST || config.xboxHost || '').trim(),
   user: String(process.env.XBOX_USER || config.xboxUser || '').trim(),
@@ -90,13 +92,16 @@ const server = http.createServer(async function (req, res) {
       try { autoloop = autoloopApi ? autoloopApi.status() : null; } catch (e) {}
       let scuwppAutoloop = null;
       try { scuwppAutoloop = scuwppAutoloopApi ? scuwppAutoloopApi.status() : null; } catch (e) {}
+      let dw1Autoloop = null;
+      try { dw1Autoloop = dw1AutoloopApi ? dw1AutoloopApi.status() : null; } catch (e) {}
       json({
         service: 'sc-console',
         xboxConfigured: Boolean(XBOX_CFG.host),
         romDir: XBOX_CFG.romDir,
         tgSendConfigured: Boolean(BOT_CFG.token && BOT_CFG.chatId),
         autoloop: autoloop,
-        scuwppAutoloop: scuwppAutoloop
+        scuwppAutoloop: scuwppAutoloop,
+        dw1Autoloop: dw1Autoloop
       });
       return;
     }
@@ -386,6 +391,28 @@ const server = http.createServer(async function (req, res) {
       json(scuwppProbeAutoloopApi.status());
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/dw1/status') {
+      json(dw1AutoloopApi ? dw1AutoloopApi.status() : { error: 'DW1-Autoloop nicht initialisiert' });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/dw1/run') {
+      if (!dw1AutoloopApi) return json({ error: 'DW1-Autoloop nicht initialisiert' }, 500);
+      const st = dw1AutoloopApi.status();
+      if (st.running) return json({ error: 'Es laeuft bereits eine DW1-Runde' }, 409);
+      dw1AutoloopApi.runAndNotify('manuell').catch(function (e) { log('DW1-Runde fehlgeschlagen: ' + ((e && e.message) || e)); });
+      json({ ok: true, message: 'DW1-Runde gestartet', status: st });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/dw1/settings') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      if (!dw1AutoloopApi) return json({ error: 'DW1-Autoloop nicht initialisiert' }, 500);
+      if (data && data.enabled !== undefined) { dw1AutoloopApi.setEnabled(Boolean(data.enabled)); delete data.enabled; }
+      if (data && Object.keys(data).length) dw1AutoloopApi.setSettings(data);
+      json(dw1AutoloopApi.status());
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         tgTokenSet: Boolean(BOT_CFG.token),
@@ -431,6 +458,7 @@ const server = http.createServer(async function (req, res) {
 let autoloopApi = null;
 let scuwppAutoloopApi = null;
 let scuwppProbeAutoloopApi = null;
+let dw1AutoloopApi = null;
 const xboxLock = require('./xbox-lock')(log);
 const startupMode = require('./startup-mode');
 const scuwppProbeExclusive = startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH));
@@ -475,6 +503,21 @@ function startScuwppProbeAutoloop() {
     log('SCUWPP-Spike-4-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
   }
 }
+function startDw1Autoloop() {
+  try {
+    dw1AutoloopApi = require('./dw1-autoloop')({
+      persistDir: path.dirname(CONFIG_PATH),
+      xboxApi: xboxApi,
+      xboxCfg: XBOX_CFG,
+      botCfg: BOT_CFG,
+      githubToken: DW1_GITHUB_TOKEN,
+      acquireXboxLock: xboxLock.acquire
+    });
+    log('DW1-Autoloop initialisiert.');
+  } catch (err) {
+    log('DW1-Autoloop konnte nicht gestartet werden: ' + ((err && err.message) || err));
+  }
+}
 if (scuwppProbeExclusive) log('SCUWPP-Probe exklusiv: andere Autoloops beim Start übersprungen.');
 if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   log('Einmal-Job vorhanden: Autoloop erst nach Job-Ende (pending.json -> done)');
@@ -483,6 +526,7 @@ if (fs.existsSync(path.join(__dirname, 'jobs', 'pending.json'))) {
   startScuwppProbeAutoloop();
 }
 if (!scuwppProbeExclusive) startScuwppAutoloop();
+if (!scuwppProbeExclusive) startDw1Autoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
@@ -495,6 +539,7 @@ try {
       startAutoloop();
     }
     if (!scuwppProbeAutoloopApi) startScuwppProbeAutoloop();
+    if (!dw1AutoloopApi && !startupMode.isScuwppProbeExclusive(path.dirname(CONFIG_PATH))) startDw1Autoloop();
   }).catch(function (e) { log('Einmal-Job fehlgeschlagen: ' + ((e && e.message) || e)); });
 } catch (err) {
   log('Einmal-Job-Runner nicht verfuegbar: ' + ((err && err.message) || err));

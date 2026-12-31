@@ -115,6 +115,37 @@ Der allgemeine Einmaljobmodus `scuwpp-release-probes` bleibt für die Migration
 und explizite Sonderfälle erhalten; neue reguläre Spike-4-Builds laufen über
 die Autoloop.
 
+## DW1UWP-Autoloop
+
+- Beobachtet nicht-draft Releases `dw1-<sha>` in `BrookLP-hub/DW1UWPP` und
+  verwendet ausschließlich das Paket `BrookLP-hub.DW1UWP`. Die DW1-Runde hat
+  einen eigenen Status in `dw1-autoloop.json` und einen eigenen Log-Ordner
+  `/storage/emulated/0/XboxLogs/dw1/`; der FIFO-Xbox-Lock wird mit den anderen
+  Loops geteilt.
+- Da `DW1UWPP` privat ist, wird ein GitHub-Token mit Leserechten für dieses
+  Repository benötigt. Er wird als `DW1_GITHUB_TOKEN` oder `dw1GithubToken`
+  in der lokalen sc-console-Konfiguration gesetzt, nie protokolliert und nur
+  an `api.github.com` beziehungsweise `github.com` gesendet; Redirect-Ziele
+  erhalten ihn nicht.
+- Pflicht-Assets sind `DW1UWP.msix`, `DW1UWP-dev.cer` und das Microsoft-VCLibs-
+  Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
+  die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
+  `dw1-build-info.txt` werden ebenfalls im Release abgelegt.
+- Die App schreibt `dw1.log` und `dw1-result.txt` in ihr eigenes `LocalState`.
+  `DW1UWP-FATAL` bricht die Runde sofort ab; `DW1UWP-RUNTIME-OK` und später
+  `DW1UWP-BOOT-PASS` gelten als terminale Erfolgsmarker. Vor dem Start wird
+  nur die alte DW1-Ergebnisdatei entfernt.
+- Normalmodus: 90 Sekunden, Screenshots nach 20/60 Sekunden. Liegt in
+  `LocalState\dw1-probe-mode.txt` der Modus `boot`, gelten die 900-Sekunden-
+  Grenze und die Screenshots bei 20/60/180/600/840 Sekunden. Der Boot-Modus ist
+  für Phase 2 reserviert.
+- Status: `GET /api/dw1/status`; manueller Lauf: `POST /api/dw1/run`;
+  Einstellungen: `POST /api/dw1/settings`. Nach drei Fehlversuchen pausiert nur
+  der aktuelle Tag; ein neuer Tag setzt den Zähler zurück.
+- `ok=true` bedeutet nur, dass Installation, Start und Log-Pull automatisiert
+  abgeschlossen wurden. Sichtbare Ausgabe, Ton, Controller-Reaktion und
+  Spielbarkeit werden getrennt bewertet.
+
 ## SCUWPP-Runtime-Provisionierung
 
 - Der Einmaljobmodus `scuwpp-runtime-provision` inventarisiert alle live
