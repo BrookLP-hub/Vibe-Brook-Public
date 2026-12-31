@@ -1,23 +1,7 @@
 {
-  "id": "scuwpp-game-runtime-f69e899-01",
-  "name": "SCUWPP full game runtime and four user discs",
-  "mode": "scuwpp-game-runtime-provision",
-  "discImages": [
-    {
-      "source": "/storage/emulated/0/Documents/Severed Chains/ISOs/Legend of Dragoon, The (USA) (Disc 1).bin",
-      "expectedSize": 484951824
-    },
-    {
-      "source": "/storage/emulated/0/Documents/Severed Chains/ISOs/Legend of Dragoon, The (USA) (Disc 2).bin",
-      "expectedSize": 576009504
-    },
-    {
-      "source": "/storage/emulated/0/Documents/Severed Chains/ISOs/Legend of Dragoon, The (USA) (Disc 3).bin",
-      "expectedSize": 559173888
-    },
-    {
-      "source": "/storage/emulated/0/Documents/Severed Chains/ISOs/Legend of Dragoon, The (USA) (Disc 4).bin",
-      "expectedSize": 748204128
-    }
-  ]
+  "id": "slus-01032-5611645d",
+  "name": "DW1 SLUS-01032 disc provisioning",
+  "mode": "dw1-disc-provision",
+  "profile": "SLUS-01032",
+  "sourceDir": "/storage/emulated/0/DW1"
 }

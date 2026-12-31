@@ -152,6 +152,11 @@ die Autoloop.
 - Status: `GET /api/dw1/provision/status`; Start: `POST /api/dw1/provision/run`.
   Der Start akzeptiert `id`, `profile` und `sourceDir`. Ergebnis- und Logpfade
   sowie das Xbox-Zielpaket werden serverseitig festgelegt.
+- Derselbe Job kann über das vorhandene Homedroid-`redeploy` gestartet werden:
+  `jobs/pending.json` enthält den DW1-Auftrag mit Modus `dw1-disc-provision`.
+  Beim Serverstart läuft er über den vorhandenen Einmaljob-Runner und wird
+  anschließend wie andere Einmaljobs nach `done-<ts>.json` verschoben. Dafür
+  ist kein zusätzlicher MCP-Server oder Token erforderlich.
 - Standardquelle ist direkt `/storage/emulated/0/DW1`, nicht ein Unterordner.
   Erwartet werden genau eine BIN und eine CUE im selben Verzeichnis. Die CUE
   muss die BIN referenzieren sowie `TRACK 01 MODE2/2352` und einen gültigen
