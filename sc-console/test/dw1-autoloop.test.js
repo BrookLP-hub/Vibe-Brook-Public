@@ -320,3 +320,48 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('DW1-Release-Query-Fehler nutzen exponentiellen Backoff bis 15 Minuten', function () {
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 1 }, { releaseQueryFailure: true }), 60000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 2 }, { releaseQueryFailure: true }), 120000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 3 }, { releaseQueryFailure: true }), 240000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 4 }, { releaseQueryFailure: true }), 480000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 5 }, { releaseQueryFailure: true }), 900000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 10 }, { releaseQueryFailure: true }), 900000);
+  assert.equal(mod.nextPollDelay({ pollMinutes: 1, retries: 10 }, { ok: false }), 60000);
+});
+
+test('DW1-Release-Query-Fehler senden nur die erste automatische Telegram-Nachricht', async function () {
+  const tmp = temporaryDirectory();
+  const api = mod({
+    persistDir: tmp,
+    initialPollDelayMs: 3600000,
+    latestRelease: async function () { throw new Error('GitHub-Releases HTTP 404'); },
+    acquireXboxLock: async function () { return function () {}; },
+    xboxApi: {},
+    xboxCfg: {},
+    botCfg: { token: 'test-token', chatId: 'test-chat' }
+  });
+  const originalFetch = global.fetch;
+  const notifications = [];
+  global.fetch = async function (url, options) {
+    notifications.push({ url: String(url), options: options });
+    return { ok: true };
+  };
+  try {
+    const first = await api.runAndNotify('auto');
+    assert.equal(first.releaseQueryFailure, true);
+    assert.equal(notifications.length, 1);
+    const second = await api.runAndNotify('auto');
+    assert.equal(second.releaseQueryFailure, true);
+    assert.equal(notifications.length, 1);
+    assert.equal(api.status().retries, 2);
+    const manual = await api.runAndNotify('manuell');
+    assert.equal(manual.releaseQueryFailure, true);
+    assert.equal(notifications.length, 2);
+  } finally {
+    global.fetch = originalFetch;
+    api.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
