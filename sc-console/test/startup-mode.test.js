@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const mod = require('../startup-mode');
 
 function stateDirectory(state) {
@@ -57,4 +58,27 @@ test('Explizit deaktivierter exklusiver Modus erlaubt parallele Loops', function
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('DW1 startet im exklusiven Modus waehrend andere SC-Autoloops pausieren', function () {
+  const serverPath = path.join(__dirname, '..', 'server.js');
+  const source = fs.readFileSync(serverPath, 'utf8');
+  const start = source.indexOf('if (scuwppProbeExclusive) log(');
+  const end = source.indexOf('// ---------------- Einmal-Job', start);
+  assert.ok(start >= 0 && end > start);
+  const calls = [];
+  const context = {
+    scuwppProbeExclusive: true,
+    log: function () {},
+    fs: { existsSync: function () { return false; } },
+    path: { join: path.join },
+    __dirname: path.dirname(serverPath),
+    startAutoloop: function () { calls.push('sc'); },
+    startScuwppProbeAutoloop: function () { calls.push('scuwpp-probe'); },
+    startScuwppAutoloop: function () { calls.push('scuwpp'); },
+    startDw1Autoloop: function () { calls.push('dw1'); }
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  assert.deepEqual(calls, ['scuwpp-probe', 'dw1']);
+  assert.match(source, /if \(!dw1AutoloopApi\) startDw1Autoloop\(\);/);
 });
