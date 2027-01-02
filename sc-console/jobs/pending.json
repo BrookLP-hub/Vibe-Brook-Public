@@ -1,7 +1,10 @@
 {
-  "id": "slus-01032-5611645d-zip1",
-  "name": "DW1 SLUS-01032 disc provisioning",
-  "mode": "dw1-disc-provision",
-  "profile": "SLUS-01032",
-  "sourceDir": "/storage/emulated/0/DW1"
+  "id": "dw1-native-8773520-boot1",
+  "name": "DW1 native title boot 8773520",
+  "mode": "dw1-native-release",
+  "repo": "BrookLP-hub/BrookLP-hub-DW1UWPP-Engine",
+  "tag": "dw1-8773520",
+  "runSeconds": 900,
+  "screenshotsAtSeconds": [20, 60],
+  "saveRoot": "/storage/emulated/0/XboxLogs/dw1"
 }

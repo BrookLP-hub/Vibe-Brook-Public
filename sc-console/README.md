@@ -158,6 +158,12 @@ die Autoloop.
   abgeschlossen wurden. Sichtbare Ausgabe, Ton, Controller-Reaktion und
   Spielbarkeit werden getrennt bewertet.
 
+### Native Title-Boot-Einmaljob
+
+- Der Einmaljobmodus `dw1-native-release` akzeptiert ausschließlich `BrookLP-hub/BrookLP-hub-DW1UWPP-Engine` und einen in `jobs/pending.json` gepinnten `dw1-<sha>`-Tag. Weicht das neueste Release vom Pin ab, bricht der Job vor der Installation ab.
+- Das private MSIX und das passende CER werden erst auf dem Homedroid geladen; die vorhandenen GitHub-Asset-SHA-256-Digests werden vor der Installation geprüft. Token, MSIX, CER und spielcodehaltige Builds werden nicht ins öffentliche Repo oder in dessen Releases kopiert.
+- Der Job erzwingt den Boot-Modus mit 900 Sekunden unabhängig von einer vorhandenen `dw1-probe-mode.txt`, nutzt den gemeinsamen FIFO-Xbox-Lock und sammelt zusätzlich `dw1-native-result.json`. Diese Datei ist bei einem frühen Abbruch optional, bei `DW1UWP-TITLE-FRAME` dagegen Pflicht. `DW1UWP-FATAL` bricht weiterhin sofort ab; `DW1UWP-TITLE-FRAME` gilt nur als technischer Frame-Nachweis, nicht als menschliche Sichtbestätigung oder Gameplay.
+
 ## DW1-Disc-Provisionierung (Phase 2A)
 
 - Status: `GET /api/dw1/provision/status`; Start: `POST /api/dw1/provision/run`.
