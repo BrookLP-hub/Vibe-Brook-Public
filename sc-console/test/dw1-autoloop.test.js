@@ -267,6 +267,12 @@ test('Gemeinsamer Worker akzeptiert DW1-Tags und liest die DW1-Modusdatei', asyn
   });
 });
 
+test('DW1-Token wird nur fuer das private Engine-Repo verwendet', function () {
+  assert.equal(mod.tokenForRepo('BrookLP-hub/DW1UWPP', 'test-token'), '');
+  assert.equal(mod.tokenForRepo('BrookLP-hub/BrookLP-hub-DW1UWPP-Engine', 'test-token'), 'test-token');
+  assert.equal(mod.tokenForRepo('BrookLP-hub/BrookLP-hub-DW1UWPP-Engine', ''), '');
+});
+
 test('DW1-GitHub-Token wird nur fuer die API-Anfrage gesetzt', async function () {
   const originalFetch = global.fetch;
   let seenHeaders = null;

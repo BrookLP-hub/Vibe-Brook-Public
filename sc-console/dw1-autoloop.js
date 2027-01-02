@@ -125,6 +125,10 @@ function nextPollDelay(state, result) {
   return pollMinutes * 60000;
 }
 
+function tokenForRepo(repo, token) {
+  return repo === NATIVE_ENGINE_REPO ? String(token || '') : '';
+}
+
 async function latestRelease(repo, tagPrefix, token) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) throw new Error('Ungueltiges Repo: ' + repo);
   const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'sc-console-dw1-autoloop' };
@@ -142,7 +146,7 @@ module.exports = function createDw1Autoloop(ctx) {
   const persistDir = ctx.persistDir || __dirname;
   const statePath = path.join(persistDir, 'dw1-autoloop.json');
   const latestReleaseFn = ctx.latestRelease || function (repo, tagPrefix) {
-    return latestRelease(repo, tagPrefix, ctx.githubToken || '');
+    return latestRelease(repo, tagPrefix, tokenForRepo(repo, ctx.githubToken));
   };
   const runProbeFn = ctx.runProbe || probes.runProbe;
   const defaults = {
@@ -385,4 +389,5 @@ module.exports.selectLatestRelease = selectLatestRelease;
 module.exports.assetDigest = assetDigest;
 module.exports.probeFromRelease = probeFromRelease;
 module.exports.latestRelease = latestRelease;
+module.exports.tokenForRepo = tokenForRepo;
 module.exports.nextPollDelay = nextPollDelay;
