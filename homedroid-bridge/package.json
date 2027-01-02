@@ -1,0 +1,15 @@
+{
+  "name": "homedroid-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Modulare, authentifizierte Loopback-MCP-Bridge mit expliziten Dateiroots und verifizierten Artefakt-Downloads",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18.15"
+  },
+  "license": "MIT"
+}

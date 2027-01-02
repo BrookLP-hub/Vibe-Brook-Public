@@ -1,0 +1,11 @@
+{
+  "HOMEDROID_BRIDGE_HOST": "127.0.0.1",
+  "HOMEDROID_BRIDGE_PORT": "8194",
+  "HOMEDROID_BRIDGE_ROOTS": "{\"artifacts\":\"/storage/emulated/0/XboxLogs/dw1\",\"logs\":\"/storage/emulated/0/XboxLogs\"}",
+  "HOMEDROID_BRIDGE_ALLOWED_HOSTS": "[\"127.0.0.1\",\"[::1]\",\"localhost\"]",
+  "HOMEDROID_BRIDGE_ALLOWED_ORIGINS": "[]",
+  "HOMEDROID_BRIDGE_MAX_FILE_BYTES": "16777216",
+  "HOMEDROID_BRIDGE_CHUNK_BYTES": "131072",
+  "HOMEDROID_BRIDGE_TEXT_BYTES": "262144",
+  "HOMEDROID_BRIDGE_AUDIT": "/storage/emulated/0/homedroid-bridge/audit.jsonl"
+}
