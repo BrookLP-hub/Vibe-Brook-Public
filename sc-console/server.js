@@ -67,6 +67,12 @@ const INDEX = path.join(__dirname, 'public', 'index.html');
 const xboxApi = require('./xbox');
 const scgame = require('./scgame');
 const gameArtifact = require('./game-artifact');
+const createArtifactDownload = require('./artifact-download');
+
+const ARTIFACT_DOWNLOAD = createArtifactDownload({
+  root: '/storage/emulated/0/XboxLogs/dw1',
+  token: String(process.env.SC_ARTIFACT_TOKEN || config.artifactToken || '').trim()
+});
 
 try {
   const stagedJar = gameArtifact.stageExistingFilesJar(XBOX_CFG.romDir);
@@ -122,8 +128,12 @@ const server = http.createServer(async function (req, res) {
       json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
       return;
     }
+    if (url.pathname === '/api/artifact') {
+      ARTIFACT_DOWNLOAD(req, res, url);
+      return;
+    }
     const DL_ROOTS = function () {
-      var roots = ['/storage/emulated/0/XboxLogs', PERSIST_CONFIG_DIR];
+      var roots = ['/storage/emulated/0/XboxLogs'];
       if (XBOX_CFG && XBOX_CFG.romDir) roots.push(XBOX_CFG.romDir);
       return roots;
     };
@@ -139,7 +149,7 @@ const server = http.createServer(async function (req, res) {
     if (req.method === 'GET' && url.pathname === '/api/download') {
       var absD = dlResolve(url.searchParams.get('path'));
       var asTxtD = url.searchParams.get('txt') === '1';
-      if (!absD) return json({ error: 'Pfad nicht erlaubt (nur Roms, XboxLogs, sc-console)' }, 403);
+      if (!absD) return json({ error: 'Pfad nicht erlaubt (nur Roms, XboxLogs)' }, 403);
       var stD;
       try { stD = fs.statSync(absD); } catch (e) { return json({ error: 'Datei nicht gefunden' }, 404); }
       if (!stD.isFile()) return json({ error: 'Keine Datei' }, 400);

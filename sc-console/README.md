@@ -31,7 +31,9 @@ stabil und familietauglich bleiben soll.
   262144 Bytes pro Chunk, UTF-8-Grenzen bleiben intakt). Damit sind auch
   Mittel passagen über den Homedroid-Dateibrowser lesbar.
 - **Dateien**: Upload in den ROM-Ordner (mit ROM-Sortierung), Vorschau
-  (letzte 64k) und Download aus XboxLogs/Roms/sc-console.
+  (letzte 64k) und Download aus XboxLogs/Roms. Der sc-console-Konfigurationsordner
+  ist davon ausgenommen; fuer DW1-Artefakte gibt es zusaetzlich den unten
+  dokumentierten authentifizierten Artifact-Download.
 - **Kontrollierter Release-Raw-Boot**: Jobmodus `sc-release-raw-boot` lädt
   `msixUrl` und `certUrl` direkt auf dem Phone, erzwingt den MSIX-SHA-256 und
   installiert über WDP. Danach läuft der vorhandene Raw-Boot mit dem unter
@@ -164,6 +166,19 @@ die Autoloop.
 - Das private MSIX und das passende CER werden erst auf dem Homedroid geladen; die vorhandenen GitHub-Asset-SHA-256-Digests werden vor der Installation geprüft. Token, MSIX, CER und spielcodehaltige Builds werden nicht ins öffentliche Repo oder in dessen Releases kopiert.
 - Release-Fehler protokollieren Auth-Modus (`token` oder `anonymous`), Rate-Limit-Rest/Reset, GitHub-Request-ID und höchstens 500 Zeichen eines redigierten Fehlertexts. Token-Formate, Bearer-Werte sowie JSON-Felder für Token und Passwörter werden dabei entfernt.
 - Der Job erzwingt den Boot-Modus mit 900 Sekunden unabhängig von einer vorhandenen `dw1-probe-mode.txt`, nutzt den gemeinsamen FIFO-Xbox-Lock und sammelt zusätzlich `dw1-native-result.json`. Diese Datei ist bei einem frühen Abbruch optional, bei `DW1UWP-TITLE-FRAME` dagegen Pflicht. `DW1UWP-FATAL` bricht weiterhin sofort ab; `DW1UWP-TITLE-FRAME` gilt nur als technischer Frame-Nachweis, nicht als menschliche Sichtbestätigung oder Gameplay.
+
+### Authentifizierter Artifact-Download
+
+- `GET` und `HEAD /api/artifact?path=<relativer-pfad>` liefern Binärdateien auschliesslich aus `/storage/emulated/0/XboxLogs/dw1`, auch aus dessen Log-Unterordnern. Absolute Pfade, `..`-Traversal und Symlinks aus diesem Root heraus werden abgelehnt.
+- Der Endpunkt ist fail-closed: Ohne `SC_ARTIFACT_TOKEN` beziehungsweise `artifactToken` in der Konfiguration antwortet er mit `503`; bei fehlender oder falscher Bearer-Authentifizierung mit `401`. Das Token gehoert nicht in die URL und ist nicht mit `DW1_GITHUB_TOKEN` gleichzusetzen.
+- Standardlimit sind 16 MiB pro Datei. `config.json`, `.env`-Dateien sowie Disc-, Save-, Patch- und Key-Formate sind gesperrt. Antworten verwenden `Cache-Control: no-store` und `X-Content-Type-Options: nosniff`; PNG wird als `image/png` ausgeliefert.
+- Der aeltere UI-Download bleibt fuer Roms und XboxLogs bestehen, aber das sc-console-Konfigurationsverzeichnis wurde aus seinen Roots entfernt.
+
+```bash
+curl --fail --header 'Authorization: Bearer DEIN_TOKEN' \
+  'http://HOMEDROID:PORT/api/artifact?path=dw1-dw1-f406fca-1798915606362.png' \
+  --output dw1.png
+```
 
 ## DW1-Disc-Provisionierung (Phase 2A)
 
