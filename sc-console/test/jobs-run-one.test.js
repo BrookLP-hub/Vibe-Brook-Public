@@ -263,11 +263,11 @@ test('dw1-kill-only stops only the newest DW1UWP package and releases the lock',
   const xboxApi = {
     listApps: async function () {
       calls.push('list');
-      return [
+      return { apps: [
         { fullName: 'BrookLP-hub.DW1UWP_0.1.17.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' },
         { fullName: 'BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' },
         { fullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2', familyName: 'SCUWPP.Probe_jgt2thyfy5ex2' }
-      ];
+      ] };
     },
     killApp: async function (cfg, pfn) { calls.push('kill:' + pfn); return { ok: true }; },
     installAppx: async function () { throw new Error('install verboten'); },
@@ -310,7 +310,7 @@ test('run-one: dw1-kill-only dispatches one stop without install launch log or s
   const xboxApi = {
     listApps: async function () {
       calls.push('list');
-      return [{ fullName: 'BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' }];
+      return { apps: [{ fullName: 'BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' }] };
     },
     killApp: async function (cfg, pfn) { calls.push('kill:' + pfn); return { ok: true }; },
     installAppx: async function () { throw new Error('install verboten'); },
