@@ -11,6 +11,9 @@ on:
     paths:
       - "xbox-connector/**"
       - ".github/workflows/xbox-connector.yml"
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 permissions:
