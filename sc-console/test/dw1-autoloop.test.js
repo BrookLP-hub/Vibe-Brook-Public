@@ -67,22 +67,49 @@ test('DW1-Probekonfiguration enthaelt eigene Dateien, Marker und geprüfte Diges
   assert.equal(probe.msix.url, apiUrl);
   assert.equal(probes.assetUrl('BrookLP-hub/DW1UWPP', probe.tag, probe.msix), apiUrl);
   assert.equal(probe.cert.expectedSha256, sha('cert-dw1-93434dc'));
-  assert.deepEqual(probe.resultFiles, ['dw1-result.txt', 'dw1-disc-result.json']);
-  assert.deepEqual(probe.optionalResultFiles, ['dw1-disc-result.json']);
+  assert.deepEqual(probe.resultFiles, ['dw1-result.txt', 'dw1-disc-result.json', 'dw1-native-result.json']);
+  assert.deepEqual(probe.optionalResultFiles, ['dw1-disc-result.json', 'dw1-native-result.json']);
   assert.deepEqual(probe.successResultFiles, ['dw1-result.txt', 'dw1-disc-result.json']);
   assert.equal(probe.installMaxAttempts, 3);
   assert.equal(probe.installRetryDelayMs, 5000);
   assert.equal(probe.requireInstallSuccess, true);
   assert.equal(probe.markerPrefix, '=== DW1UWP runtime probe end:');
   assert.equal(probe.logFile, 'dw1.log');
-  assert.equal(probe.modeFile, 'dw1-probe-mode.txt');
-  assert.equal(probe.defaultMode, 'runtime');
+  assert.equal(probe.modeFile, 'dw1-native-probe-mode.txt');
+  assert.equal(probe.defaultMode, 'boot');
   assert.equal(probe.screenshotPrefix, 'dw1');
   assert.deepEqual(probe.failureMarkers, ['DW1UWP-FATAL']);
-  assert.deepEqual(probe.successMarkers, ['DW1UWP-RUNTIME-OK', 'DW1UWP-BOOT-PASS']);
+  assert.deepEqual(probe.successMarkers, ['DW1UWP-RUNTIME-OK', 'DW1UWP-BOOT-PASS', 'DW1UWP-TITLE-FRAME']);
   assert.equal(probe.saveRoot, '/storage/emulated/0/XboxLogs/dw1');
   assert.deepEqual(probe.screenshotsAtSeconds, [20, 60]);
   assert.equal(probe.failurePollSeconds, 2);
+});
+
+test('DW1-State migriert einmal vom oeffentlichen Rezept zum privaten Engine-Repo', function () {
+  const tmp = temporaryDirectory();
+  fs.writeFileSync(path.join(tmp, 'dw1-autoloop.json'), JSON.stringify({
+    repo: 'BrookLP-hub/DW1UWPP',
+    completedTag: 'dw1-30b9257',
+    lastFailedTag: '(release-query)',
+    retries: 99,
+    runSeconds: 90
+  }));
+  const api = mod({ persistDir: tmp, initialPollDelayMs: 3600000, xboxApi: {}, xboxCfg: {}, botCfg: {} });
+  try {
+    const status = api.status();
+    assert.equal(status.repo, 'BrookLP-hub/BrookLP-hub-DW1UWPP-Engine');
+    assert.equal(status.completedTag, '');
+    assert.equal(status.lastFailedTag, '');
+    assert.equal(status.retries, 0);
+    assert.equal(status.runSeconds, 900);
+    api.setSettings({ repo: 'BrookLP-hub/DW1UWPP' });
+    assert.equal(api.status().repo, 'BrookLP-hub/DW1UWPP');
+    const saved = JSON.parse(fs.readFileSync(path.join(tmp, 'dw1-autoloop.json'), 'utf8'));
+    assert.equal(saved.stateVersion, 2);
+  } finally {
+    api.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('Fehlender DW1-Digest blockiert die Probekonfiguration', function () {
@@ -126,7 +153,7 @@ test('DW1-Autoloop deployed ein Release einmal und gibt den FIFO-Lock frei', asy
     assert.equal(api.status().completedTag, 'dw1-93434dc');
     assert.equal(api.status().saveRoot, '/storage/emulated/0/XboxLogs/dw1');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].repo, 'BrookLP-hub/DW1UWPP');
+    assert.equal(calls[0].repo, 'BrookLP-hub/BrookLP-hub-DW1UWPP-Engine');
     assert.equal(calls[0].probe.msix.expectedSha256, sha('msix-dw1-93434dc'));
     const repeated = await api.runRound('auto');
     assert.equal(repeated.skipped, true);

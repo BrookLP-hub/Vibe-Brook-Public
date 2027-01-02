@@ -117,36 +117,39 @@ die Autoloop.
 
 ## DW1UWP-Autoloop
 
-- Beobachtet nicht-draft Releases `dw1-<sha>` in `BrookLP-hub/DW1UWPP` und
-  verwendet ausschließlich das Paket `BrookLP-hub.DW1UWP`. Die DW1-Runde hat
-  einen eigenen Status in `dw1-autoloop.json` und einen eigenen Log-Ordner
+- Beobachtet nicht-draft Releases `dw1-<sha>` im privaten
+  `BrookLP-hub/BrookLP-hub-DW1UWPP-Engine` und verwendet ausschließlich das Paket
+  `BrookLP-hub.DW1UWP`. Die einmalige State-Migration von Version 1 übernimmt
+  bestehende Installationen vom öffentlichen `BrookLP-hub/DW1UWPP`, löscht deren
+  Completed-/Retry-Zustand und stellt auf 900 Sekunden um. Ein später ausdrücklicher
+  Repo-Wechsel über die Einstellungen bleibt möglich. Die DW1-Runde hat einen
+  eigenen Status in `dw1-autoloop.json` und einen eigenen Log-Ordner
   `/storage/emulated/0/XboxLogs/dw1/`; der FIFO-Xbox-Lock wird mit den anderen
   Loops geteilt.
-- `DW1UWPP` ist für die nachweislich spielcodefreie Phase 1 derzeit öffentlich;
-  Release-Metadaten und Assets können deshalb ohne Token geladen werden. Sobald
-  Gamecode oder Spiel-Assets hinzukommen, muss das Repository wieder privat
-  werden. Für diesen Fall bleibt die optionale Authentifizierung über
-  `DW1_GITHUB_TOKEN` oder `dw1GithubToken` erhalten; Redirect-Ziele erhalten
-  sie nicht.
+- Das private Engine-Repo enthält Gamecode und darf nicht durch ein öffentliches
+  Rezept-Repo ersetzt werden. Die Authentifizierung erfolgt über
+  `DW1_GITHUB_TOKEN` oder `dw1GithubToken`; Redirect-Ziele erhalten das Token nicht.
 - Pflicht-Assets sind `DW1UWP.msix`, `DW1UWP-dev.cer` und das Microsoft-VCLibs-
   Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
   die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
   `dw1-build-info.txt` werden ebenfalls im Release abgelegt.
-- Die App schreibt `dw1.log`, `dw1-result.txt` und `dw1-disc-result.json` in ihr
-  eigenes `LocalState`; der Runner sammelt alle drei Dateien ein. Die Disc-JSON ist
-  bei einem erfolgreichen Lauf Pflicht, bei einem frühen Abbruch aber optional,
-  damit sie die ursprüngliche Fehlerursache nicht überdeckt. `DW1UWP-FATAL` bricht
-  die Runde sofort ab; `DW1UWP-RUNTIME-OK` und später `DW1UWP-BOOT-PASS` gelten als
-  terminale Erfolgsmarker. Vor dem Start werden nur die alten DW1-Ergebnisdateien
-  entfernt.
+- Die App schreibt `dw1.log`, `dw1-result.txt`, `dw1-disc-result.json` und bei
+  nativen Läufen `dw1-native-result.json` in ihr eigenes `LocalState`; der Runner
+  sammelt diese Dateien ein. Disc- und native JSON sind bei einem frühen Abbruch
+  optional, damit sie die ursprüngliche Fehlerursache nicht überdecken.
+  `DW1UWP-FATAL` bricht die Runde sofort ab; `DW1UWP-RUNTIME-OK`,
+  `DW1UWP-BOOT-PASS` und `DW1UWP-TITLE-FRAME` gelten als terminale Erfolgsmarker.
+  Ein Title-Marker ersetzt weiterhin nicht die menschliche Sichtprüfung.
+  Vor dem Start werden nur die alten DW1-Ergebnisdateien entfernt.
 - Bei `0x80073D02` sind höchstens drei Installationsversuche mit 5 Sekunden Pause
   vorgesehen. Vor einem Retry wird ausschließlich die DW1-Ziel-App gestoppt, niemals
   Dev Home oder eine andere App. Nach ausgeschöpftem Retry bricht DW1 ab, statt ein
   möglicherweise altes registriertes Paket als erfolgreichen Update-Lauf zu starten.
-- Normalmodus: 90 Sekunden, Screenshots nach 20/60 Sekunden. Liegt in
-  `LocalState\dw1-probe-mode.txt` der Modus `boot`, gelten die 900-Sekunden-
-  Grenze und die Screenshots bei 20/60/180/600/840 Sekunden. Der Boot-Modus ist
-  für Phase 2 reserviert.
+- Der native Standardmodus ist `boot`: 900 Sekunden und Screenshots bei
+  20/60/180/600/840 Sekunden. Die separate Modusdatei
+  `LocalState\dw1-native-probe-mode.txt` kann davon abweichen; der frühere
+  Normalmodus mit 90 Sekunden und Screenshots nach 20/60 Sekunden bleibt über
+  die Einstellungen verfügbar.
 - Status: `GET /api/dw1/status`; manueller Lauf: `POST /api/dw1/run`;
   Einstellungen: `POST /api/dw1/settings`. Nach drei Fehlversuchen pausiert nur
   der aktuelle Tag; ein neuer Tag setzt den Zähler zurück.

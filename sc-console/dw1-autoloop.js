@@ -4,23 +4,27 @@ const fs = require('fs');
 const path = require('path');
 const probes = require('./jobs/scuwpp-probes');
 
+const DEFAULT_REPO = 'BrookLP-hub/BrookLP-hub-DW1UWPP-Engine';
+const LEGACY_REPO = 'BrookLP-hub/DW1UWPP';
+const STATE_VERSION = 2;
+
 const PROFILE = {
   familyPrefix: 'BrookLP-hub.DW1UWP',
   msixAsset: 'DW1UWP.msix',
   certAsset: 'DW1UWP-dev.cer',
   markerPrefix: '=== DW1UWP runtime probe end:',
-  resultFiles: ['dw1-result.txt', 'dw1-disc-result.json'],
-  optionalResultFiles: ['dw1-disc-result.json'],
+  resultFiles: ['dw1-result.txt', 'dw1-disc-result.json', 'dw1-native-result.json'],
+  optionalResultFiles: ['dw1-disc-result.json', 'dw1-native-result.json'],
   successResultFiles: ['dw1-result.txt', 'dw1-disc-result.json'],
   installMaxAttempts: 3,
   installRetryDelayMs: 5000,
   requireInstallSuccess: true,
   logFile: 'dw1.log',
-  modeFile: 'dw1-probe-mode.txt',
-  defaultMode: 'runtime',
+  modeFile: 'dw1-native-probe-mode.txt',
+  defaultMode: 'boot',
   screenshotPrefix: 'dw1',
   failureMarkers: ['DW1UWP-FATAL'],
-  successMarkers: ['DW1UWP-RUNTIME-OK', 'DW1UWP-BOOT-PASS']
+  successMarkers: ['DW1UWP-RUNTIME-OK', 'DW1UWP-BOOT-PASS', 'DW1UWP-TITLE-FRAME']
 };
 
 function log(msg) { console.log(new Date().toISOString(), '[dw1-autoloop]', msg); }
@@ -143,9 +147,10 @@ module.exports = function createDw1Autoloop(ctx) {
   const runProbeFn = ctx.runProbe || probes.runProbe;
   const defaults = {
     enabled: true,
-    repo: 'BrookLP-hub/DW1UWPP',
+    repo: DEFAULT_REPO,
     tagPrefix: 'dw1-',
-    runSeconds: 90,
+    stateVersion: STATE_VERSION,
+    runSeconds: 900,
     screenshotsAtSeconds: [20, 60],
     pollMinutes: 1,
     saveRoot: '/storage/emulated/0/XboxLogs/dw1',
@@ -157,16 +162,26 @@ module.exports = function createDw1Autoloop(ctx) {
   };
 
   function readState() {
+    let saved = {};
     try {
-      const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      return Object.assign({}, defaults, saved);
-    } catch (e) {
-      return Object.assign({}, defaults);
+      saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    } catch (e) {}
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+    const state = Object.assign({}, defaults, saved);
+    if (Number(saved.stateVersion || 1) < STATE_VERSION && state.repo === LEGACY_REPO) {
+      state.repo = DEFAULT_REPO;
+      state.completedTag = '';
+      state.lastFailedTag = '';
+      state.retries = 0;
+      state.runSeconds = 900;
     }
+    state.stateVersion = STATE_VERSION;
+    return state;
   }
 
   function writeState(state) {
     try {
+      state.stateVersion = STATE_VERSION;
       fs.mkdirSync(persistDir, { recursive: true });
       fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
     } catch (e) {
