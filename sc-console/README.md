@@ -133,6 +133,10 @@ die Autoloop.
   Framework. Deren GitHub-`digest`-Angaben werden vor der Installation gegen
   die heruntergeladenen Dateien geprüft. `SHA256SUMS.txt` und
   `dw1-build-info.txt` werden ebenfalls im Release abgelegt.
+- Das DW1-Profil setzt `installFramework:false`, weil die Xbox-Runtime separat
+  provisioniert wird. Die VCLibs-Datei bleibt zur Provisionierung im Release;
+  der Probe lädt und installiert sie nicht erneut und schließt dafür niemals
+  Dev Home.
 - Die App schreibt `dw1.log`, `dw1-result.txt` und `dw1-disc-result.json` in ihr
   eigenes `LocalState`; der Runner sammelt alle drei Dateien ein. Die Disc-JSON ist
   bei einem erfolgreichen Lauf Pflicht, bei einem frühen Abbruch aber optional,

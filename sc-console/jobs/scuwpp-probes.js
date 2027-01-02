@@ -328,7 +328,16 @@ async function runProbe(ctx, repo, probe) {
       await sleepFn(3000);
     }
 
-    if (probe.framework) {
+    if (probe.framework && probe.installFramework === false) {
+      const installed = selectPackage(apps, probe.framework.familyPrefix);
+      record.framework = {
+        skipped: true,
+        reason: 'ALREADY_PROVISIONED',
+        pfn: installed && installed.fullName,
+        version: installed && packageVersion(installed)
+      };
+      record.steps.push('Framework-Installation übersprungen: Xbox-Runtime bereits provisioniert');
+    } else if (probe.framework) {
       const framework = probe.framework;
       const installed = selectPackage(apps, framework.familyPrefix);
       if (installed && compareVersions(packageVersion(installed), framework.minVersion) >= 0) {

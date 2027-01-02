@@ -63,6 +63,7 @@ test('DW1-Probekonfiguration enthaelt eigene Dateien, Marker und geprüfte Diges
   assert.equal(probe.familyPrefix, 'BrookLP-hub.DW1UWP');
   assert.equal(probe.framework.minVersion, '14.0.33519.0');
   assert.equal(probe.framework.expectedSha256, sha('framework-dw1-93434dc'));
+  assert.equal(probe.installFramework, false);
   assert.equal(probe.msix.expectedSha256, sha('msix-dw1-93434dc'));
   assert.equal(probe.msix.url, apiUrl);
   assert.equal(probes.assetUrl('BrookLP-hub/DW1UWPP', probe.tag, probe.msix), apiUrl);
@@ -316,6 +317,14 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
     failureMarkers: ['DW1UWP-FATAL'],
     successMarkers: ['DW1UWP-RUNTIME-OK'],
     saveRoot: tmp,
+    installFramework: false,
+    framework: {
+      asset: 'framework.appx',
+      url: 'https://api.github.com/repos/BrookLP-hub/DW1UWPP/releases/assets/103',
+      expectedSha256: sha('framework'),
+      familyPrefix: 'Microsoft.VCLibs.140.00',
+      minVersion: '14.0.33519.0'
+    },
     msix: { asset: 'DW1UWP.msix', url: msixUrl, expectedSha256: sha('msix') },
     cert: { asset: 'DW1UWP-dev.cer', url: certUrl, expectedSha256: sha('cert') }
   };
@@ -361,6 +370,8 @@ test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull
     assert.deepEqual(downloads, [msixUrl, certUrl]);
     assert.equal(record.probeMode, 'runtime');
     assert.equal(record.terminalSuccess.success, true);
+    assert.equal(record.framework.skipped, true);
+    assert.equal(record.framework.reason, 'ALREADY_PROVISIONED');
     assert.equal(record.resultFiles['dw1-result.txt'].truncated, false);
     assert.equal(record.resultFiles['dw1-disc-result.json'].truncated, false);
     assert.match(record.resultFiles['dw1-disc-result.json'].content, /"crc32":"E6FDD00E"/);

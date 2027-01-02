@@ -109,6 +109,7 @@ function probeFromRelease(release, state) {
     failureMarkers: PROFILE.failureMarkers.slice(),
     successMarkers: PROFILE.successMarkers.slice(),
     saveRoot: settings.saveRoot || '/storage/emulated/0/XboxLogs/dw1',
+    installFramework: false,
     framework: frameworkFromRelease(release),
     msix: verifiedAsset(release, PROFILE.msixAsset),
     cert: verifiedAsset(release, PROFILE.certAsset)
