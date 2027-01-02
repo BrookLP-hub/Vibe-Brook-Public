@@ -1,0 +1,39 @@
+name: xbox-connector-ci
+
+on:
+  pull_request:
+    paths:
+      - "xbox-connector/**"
+      - ".github/workflows/xbox-connector.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "xbox-connector/**"
+      - ".github/workflows/xbox-connector.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xbox-connector-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: xbox-connector
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run connector tests
+        run: npm test
+      - name: Check JavaScript syntax
+        run: for file in server.js lib/*.js test/*.js; do node --check "$file"; done
