@@ -171,6 +171,7 @@ die Autoloop.
 
 - `GET` und `HEAD /api/artifact?path=<relativer-pfad>` liefern Binärdateien auschliesslich aus `/storage/emulated/0/XboxLogs/dw1`, auch aus dessen Log-Unterordnern. Absolute Pfade, `..`-Traversal und Symlinks aus diesem Root heraus werden abgelehnt.
 - Der Endpunkt ist fail-closed: Ohne `SC_ARTIFACT_TOKEN` beziehungsweise `artifactToken` in der Konfiguration antwortet er mit `503`; bei fehlender oder falscher Bearer-Authentifizierung mit `401`. Das Token gehoert nicht in die URL und ist nicht mit `DW1_GITHUB_TOKEN` gleichzusetzen.
+- Fuer das vorhandene Homedroid wird nur der Schluessel `artifactToken` in der bestehenden `/storage/emulated/0/sc-console/config.json` ergaenzt. Alle anderen Werte bleiben unveraendert; es ist keine Neuinitialisierung der Xbox-, GitHub- oder Telegram-Zugangsdaten noetig. Das Token wird lokal erzeugt und nicht in Chat, URLs, Logs oder Pull Requests uebertragen.
 - Standardlimit sind 16 MiB pro Datei. `config.json`, `.env`-Dateien sowie Disc-, Save-, Patch- und Key-Formate sind gesperrt. Antworten verwenden `Cache-Control: no-store` und `X-Content-Type-Options: nosniff`; PNG wird als `image/png` ausgeliefert.
 - Der aeltere UI-Download bleibt fuer Roms und XboxLogs bestehen, aber das sc-console-Konfigurationsverzeichnis wurde aus seinen Roots entfernt.
 
