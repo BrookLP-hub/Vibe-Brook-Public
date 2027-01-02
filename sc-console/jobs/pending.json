@@ -1,0 +1,6 @@
+{
+  "id": "dw1-unplanned-boot3-stop",
+  "name": "Stop unintended DW1 Boot3 app only",
+  "mode": "dw1-kill-only",
+  "family": "BrookLP-hub.DW1UWP"
+}

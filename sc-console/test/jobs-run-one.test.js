@@ -255,3 +255,73 @@ test('run-one: release mode installs before the injected controlled raw boot', a
   assert.equal(fs.existsSync(calls.install[0][0]), false);
   cleanup();
 });
+
+test('dw1-kill-only stops only the newest DW1UWP package and releases the lock', async function () {
+  const calls = [];
+  const locks = [];
+  let lockReleases = 0;
+  const xboxApi = {
+    listApps: async function () {
+      calls.push('list');
+      return [
+        { fullName: 'BrookLP-hub.DW1UWP_0.1.17.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' },
+        { fullName: 'BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' },
+        { fullName: 'SCUWPP.Probe_0.1.0.3_x64__jgt2thyfy5ex2', familyName: 'SCUWPP.Probe_jgt2thyfy5ex2' }
+      ];
+    },
+    killApp: async function (cfg, pfn) { calls.push('kill:' + pfn); return { ok: true }; },
+    installAppx: async function () { throw new Error('install verboten'); },
+    launchApp: async function () { throw new Error('launch verboten'); },
+    screenshot: async function () { throw new Error('screenshot verboten'); },
+    readFile: async function () { throw new Error('read verboten'); }
+  };
+  const result = await require('../jobs/dw1-kill-only.js').run({
+    xboxApi: xboxApi,
+    xboxCfg: {},
+    acquireXboxLock: async function (owner) {
+      locks.push(owner);
+      return function () { lockReleases++; };
+    }
+  }, { family: 'BrookLP-hub.DW1UWP' });
+  assert.equal(result.ok, true);
+  assert.equal(result.stopped, true);
+  assert.deepEqual(calls, ['list', 'kill:BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw']);
+  assert.deepEqual(locks, ['dw1-kill-only']);
+  assert.equal(lockReleases, 1);
+});
+
+test('dw1-kill-only rejects every other package family before Xbox access', async function () {
+  let accessed = false;
+  await assert.rejects(require('../jobs/dw1-kill-only.js').run({
+    xboxApi: { listApps: async function () { accessed = true; return []; } },
+    xboxCfg: {}
+  }, { family: 'SCUWPP.Probe' }), /nur fuer BrookLP-hub\.DW1UWP/);
+  assert.equal(accessed, false);
+});
+
+test('run-one: dw1-kill-only dispatches one stop without install launch log or screenshot', async function () {
+  cleanup();
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-dw1-kill-only',
+    mode: 'dw1-kill-only',
+    family: 'BrookLP-hub.DW1UWP'
+  }));
+  const calls = [];
+  const xboxApi = {
+    listApps: async function () {
+      calls.push('list');
+      return [{ fullName: 'BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw', familyName: 'BrookLP-hub.DW1UWP_aysdzfxtv0dtw' }];
+    },
+    killApp: async function (cfg, pfn) { calls.push('kill:' + pfn); return { ok: true }; },
+    installAppx: async function () { throw new Error('install verboten'); },
+    launchApp: async function () { throw new Error('launch verboten'); },
+    screenshot: async function () { throw new Error('screenshot verboten'); },
+    readFile: async function () { throw new Error('read verboten'); }
+  };
+  const result = await runOne({ xboxApi: xboxApi, xboxCfg: {} }).run();
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.stopped, true);
+  assert.deepEqual(calls, ['list', 'kill:BrookLP-hub.DW1UWP_0.1.18.0_x64__aysdzfxtv0dtw']);
+  assert.equal(fs.existsSync(PENDING), false);
+  cleanup();
+});
