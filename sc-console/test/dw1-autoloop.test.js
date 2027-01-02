@@ -291,6 +291,44 @@ test('DW1-GitHub-Token wird nur fuer die API-Anfrage gesetzt', async function ()
   }
 });
 
+test('DW1-Releasefehler enthalten Rate-Limit-Diagnose ohne Secrets', async function () {
+  const originalFetch = global.fetch;
+  const secret = 'github_pat_12345678901234567890';
+  global.fetch = async function () {
+    const headers = {
+      'x-ratelimit-remaining': '0',
+      'x-ratelimit-reset': '1798914000',
+      'x-github-request-id': 'req-123'
+    };
+    return {
+      ok: false,
+      status: 403,
+      headers: { get: function (name) { return headers[name] || null; } },
+      text: async function () {
+        return '{"message":"Bad credentials","token":"' + secret +
+          '","detail":"Bearer abcdefghijklmnopqrstuvwxyz ghp_abcdefghijklmnopqrstuvwxyz ?access_token=querysecret"}';
+      }
+    };
+  };
+  try {
+    await assert.rejects(mod.latestRelease('BrookLP-hub/BrookLP-hub-DW1UWPP-Engine', 'dw1-', secret), function (error) {
+      assert.match(error.message, /HTTP 403 auth=token/);
+      assert.match(error.message, /rateLimitRemaining=0/);
+      assert.match(error.message, /rateLimitReset=1798914000/);
+      assert.match(error.message, /requestId=req-123/);
+      assert.match(error.message, /<redacted>/);
+      assert.doesNotMatch(error.message, /github_pat_/);
+      assert.doesNotMatch(error.message, /ghp_/);
+      assert.doesNotMatch(error.message, /abcdefghijklmnopqrstuvwxyz/);
+      assert.doesNotMatch(error.message, /querysecret/);
+      return true;
+    });
+    await assert.rejects(mod.latestRelease('BrookLP-hub/DW1UWPP', 'dw1-', ''), /HTTP 403 auth=anonymous/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('DW1-Runner durchläuft API-Download, Installation, Marker und dw1-log-Pull', async function () {
   const tmp = temporaryDirectory();
   const msixUrl = 'https://api.github.com/repos/BrookLP-hub/DW1UWPP/releases/assets/101';

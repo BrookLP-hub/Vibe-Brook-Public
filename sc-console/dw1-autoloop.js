@@ -130,6 +130,38 @@ function tokenForRepo(repo, token) {
   return repo === NATIVE_ENGINE_REPO ? String(token || '') : '';
 }
 
+function redactedDiagnostic(value) {
+  return String(value || '')
+    .replace(/github_pat_[A-Za-z0-9_]+/g, '<redacted>')
+    .replace(/gh[pousr]_[A-Za-z0-9_]+/g, '<redacted>')
+    .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer <redacted>')
+    .replace(/([?&](?:access_token|token|password)=)[^&\s]+/gi, '$1<redacted>')
+    .replace(/("(?:access_token|token|password)"\s*:\s*")[^"]+"/gi, '$1<redacted>"')
+    .slice(0, 500);
+}
+
+async function releaseError(response, token) {
+  const header = function (name) {
+    if (!response.headers || typeof response.headers.get !== 'function') return null;
+    return response.headers.get(name);
+  };
+  let body = '';
+  try {
+    if (typeof response.text === 'function') body = await response.text();
+  } catch (e) {
+    body = '<unreadable>';
+  }
+  const remaining = header('x-ratelimit-remaining');
+  const reset = header('x-ratelimit-reset');
+  const requestId = header('x-github-request-id');
+  return new Error('GitHub-Releases HTTP ' + response.status +
+    ' auth=' + (token ? 'token' : 'anonymous') +
+    ' rateLimitRemaining=' + (remaining === null ? 'unknown' : remaining) +
+    ' rateLimitReset=' + (reset === null ? 'unknown' : reset) +
+    ' requestId=' + redactedDiagnostic(requestId || 'unknown') +
+    ' body=' + redactedDiagnostic(body));
+}
+
 async function latestRelease(repo, tagPrefix, token) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) throw new Error('Ungueltiges Repo: ' + repo);
   const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'sc-console-dw1-autoloop' };
@@ -137,7 +169,7 @@ async function latestRelease(repo, tagPrefix, token) {
   const response = await fetch('https://api.github.com/repos/' + String(repo).split('/').map(encodeURIComponent).join('/') + '/releases?per_page=30', {
     headers: headers
   });
-  if (!response.ok) throw new Error('GitHub-Releases HTTP ' + response.status);
+  if (!response.ok) throw await releaseError(response, token);
   const selected = selectLatestRelease(await response.json(), tagPrefix);
   if (selected) log('Release ausgewaehlt: ' + selected.tag_name);
   return selected;
