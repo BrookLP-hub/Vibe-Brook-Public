@@ -211,6 +211,7 @@ async function readProbeMode(ctx, probe, record) {
   }
   const defaultMode = String((probe && probe.defaultMode) || 'render');
   const modeFile = String((probe && probe.modeFile) || 'scuwpp-probe-mode.txt');
+  if (probe && probe.forcedMode) return String(probe.forcedMode).trim().toLowerCase();
   if (typeof ctx.xboxApi.readFile !== 'function') return defaultMode;
   try {
     const result = await ctx.xboxApi.readFile(ctx.xboxCfg || {}, 'LocalAppData', record.pfn, '', modeFile);

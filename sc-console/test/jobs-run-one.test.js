@@ -155,6 +155,58 @@ test('run-one: mode log killt ohne Installation und liest das Log', async functi
   cleanup();
 });
 
+test('run-one: dw1-native-release dispatches the pinned private boot job', async function () {
+  cleanup();
+  const asset = function (name, content) {
+    return {
+      name: name,
+      digest: 'sha256:' + crypto.createHash('sha256').update(content).digest('hex'),
+      url: 'https://api.github.com/repos/BrookLP-hub/BrookLP-hub-DW1UWPP-Engine/releases/assets/' + name
+    };
+  };
+  const release = {
+    tag_name: 'dw1-8773520',
+    draft: false,
+    assets: [
+      asset('Microsoft.VCLibs.140.00_14.0.33519.0_x64__8wekyb3d8bbwe.appx', 'framework'),
+      asset('DW1UWP.msix', 'msix'),
+      asset('DW1UWP-dev.cer', 'cert')
+    ]
+  };
+  fs.writeFileSync(PENDING, JSON.stringify({
+    name: 'test-dw1-native',
+    mode: 'dw1-native-release',
+    repo: 'BrookLP-hub/BrookLP-hub-DW1UWPP-Engine',
+    tag: 'dw1-8773520'
+  }));
+  const calls = { kill: [], install: [], launch: [], log: [], shot: [] };
+  const locks = [];
+  let lockReleases = 0;
+  const r = await runOne({
+    xboxApi: makeXboxApi(calls),
+    xboxCfg: {},
+    latestRelease: async function () { return release; },
+    runProbe: async function (ctx, repo, probe) {
+      assert.equal(repo, 'BrookLP-hub/BrookLP-hub-DW1UWPP-Engine');
+      assert.equal(probe.forcedMode, 'boot');
+      assert.ok(probe.resultFiles.includes('dw1-native-result.json'));
+      return { ok: true, steps: ['native boot tested'], resultFiles: {} };
+    },
+    acquireXboxLock: async function (owner) {
+      locks.push(owner);
+      return function () { lockReleases++; };
+    }
+  }).run();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.tag, 'dw1-8773520');
+  assert.equal(r.record.ok, true);
+  assert.deepEqual(locks, ['dw1-native-boot']);
+  assert.equal(lockReleases, 1);
+  assert.equal(calls.install.length, 0);
+  assert.equal(fs.existsSync(PENDING), false);
+  cleanup();
+});
+
 test('run-one: release mode installs before the injected controlled raw boot', async function () {
   cleanup();
   const order = [];

@@ -584,7 +584,7 @@ startDw1Autoloop();
 
 // ---------------- Einmal-Job (Redeploy-getriggert, siehe jobs/run-one.js) ----
 try {
-  const jobRunner = require('./jobs/run-one')({ xboxApi: xboxApi, xboxCfg: XBOX_CFG, persistDir: path.dirname(CONFIG_PATH), acquireXboxLock: xboxLock.acquire });
+  const jobRunner = require('./jobs/run-one')({ xboxApi: xboxApi, xboxCfg: XBOX_CFG, persistDir: path.dirname(CONFIG_PATH), acquireXboxLock: xboxLock.acquire, githubToken: DW1_GITHUB_TOKEN });
   jobRunner.run().then(function (r) {
     if (r && r.ran === false) { if (r.error) log('Einmal-Job abgebrochen: ' + r.error); return; }
     log('Einmal-Job fertig: ' + (r.ok ? 'ok' : 'FEHLER: ' + r.error));
