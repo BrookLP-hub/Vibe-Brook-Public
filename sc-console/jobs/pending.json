@@ -1,10 +1,6 @@
 {
-  "id": "dw1-native-f406fca-boot3",
-  "name": "DW1 native settled title capture f406fca",
-  "mode": "dw1-native-release",
-  "repo": "BrookLP-hub/BrookLP-hub-DW1UWPP-Engine",
-  "tag": "dw1-f406fca",
-  "runSeconds": 900,
-  "screenshotsAtSeconds": [20, 60],
-  "saveRoot": "/storage/emulated/0/XboxLogs/dw1"
+  "id": "dw1-unplanned-boot3-stop",
+  "name": "Stop unintended DW1 Boot3 app only",
+  "mode": "dw1-kill-only",
+  "family": "BrookLP-hub.DW1UWP"
 }

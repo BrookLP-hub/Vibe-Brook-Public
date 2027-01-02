@@ -49,6 +49,8 @@ module.exports = function (ctx) {
         Object.assign(out, await require('./dw1-disc-provision').run(ctx, job, out));
       } else if (job.mode === 'dw1-native-release') {
         Object.assign(out, await require('./dw1-native-release').run(ctx, job));
+      } else if (job.mode === 'dw1-kill-only') {
+        Object.assign(out, await require('./dw1-kill-only').run(ctx, job));
       } else if (job.mode === 'sc-release-raw-boot') {
         Object.assign(out, await require('./release-raw-boot').run({ xboxApi: ctx.xboxApi, xboxCfg: ctx.xboxCfg }, job, out, ctx.releaseRawBootDeps));
       } else if (job.mode === 'sc-raw-boot') {
