@@ -12,6 +12,7 @@ eigenen PC.
 | [hoerbuch-debrid/](hoerbuch-debrid/) | Debrid-Downloader fuer Hoerbuecher aufs Homedroid, direkt in die Audiobookshelf-Bibliothek. Inklusive Telegram-Bot, Datei-Upload mit ROM-Sortierung und Xbox-Pusher (Dev-Mode-Apps installieren, Dateien pushen, Konsole fernsteuern) |
 | [tiktok-termux/](tiktok-termux/) | TikTok-Videos direkt auf dem Handy transkribieren (Termux, tikwm, ffmpeg, Mistral Voxtral mit Sprecher-Trennung) |
 | [lod-archive-extractor/](lod-archive-extractor/) | Legend-of-Dragoon-BIN/CUEs sowie MRG/DEFF/BPE-Archive nacheinander und mit festem RAM-/Speicherlimit entpacken |
+| [xbox-connector/](xbox-connector/) | Eigenstaendiger MCP-Connector-Prototyp fuer generische Xbox-Dev-Portal-Tools; bestehende Projekt-Tools dienen ausschliesslich als Referenz |
 
 ## Warum alles in einem oeffentlichen Repo?
 
