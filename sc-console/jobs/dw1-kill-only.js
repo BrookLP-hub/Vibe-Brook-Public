@@ -9,7 +9,8 @@ async function run(ctx, job) {
   if (settings.family !== FAMILY) throw new Error('DW1-Kill-only ist nur fuer BrookLP-hub.DW1UWP zulaessig');
   const releaseXbox = ctx.acquireXboxLock ? await ctx.acquireXboxLock('dw1-kill-only') : null;
   try {
-    const apps = await ctx.xboxApi.listApps(ctx.xboxCfg);
+    const listed = await ctx.xboxApi.listApps(ctx.xboxCfg);
+    const apps = Array.isArray(listed) ? listed : ((listed && listed.apps) || []);
     const app = probes.selectPackage(apps, FAMILY);
     if (!app) {
       return { ok: true, stopped: false, family: FAMILY, reason: 'not-installed', steps: ['DW1UWP nicht installiert'] };
