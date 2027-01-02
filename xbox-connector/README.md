@@ -105,6 +105,12 @@ Die Tests verwenden einen lokalen HTTP-Mock als WDP. Der produktive Client verwe
 - Secret-Redaktion in Fehlern und Audit-Eintraegen,
 - Unabhängigkeit von bestehenden Projekt-Implementierungen.
 
+## CI-Standard
+
+CI-Aenderungen werden auf einem eigenen `vibe/ci-standard-*`-Arbeitsbranch gebündelt. Der Workflow `xbox-connector-ci` laeuft bei passenden Pull Requests, auf `main` nach einem Merge, bei veroeffentlichten Releases und manuell ueber `workflow_dispatch`.
+
+Ein Merge auf `main` erfolgt erst nach ausdrucklicher Freigabe eines fachlichen Meilensteins.
+
 ## Bewusste Grenzen dieses Prototyps
 
 - Kein produktiver HTTPS-Transport und keine öffentliche Erreichbarkeit.
