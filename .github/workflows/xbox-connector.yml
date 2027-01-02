@@ -5,12 +5,16 @@ on:
     paths:
       - "xbox-connector/**"
       - ".github/workflows/xbox-connector.yml"
+      - "AGENTS.md"
+      - "README.md"
   push:
     branches:
       - main
     paths:
       - "xbox-connector/**"
       - ".github/workflows/xbox-connector.yml"
+      - "AGENTS.md"
+      - "README.md"
   release:
     types:
       - published

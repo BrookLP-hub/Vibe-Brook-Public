@@ -14,6 +14,10 @@ eigenen PC.
 | [lod-archive-extractor/](lod-archive-extractor/) | Legend-of-Dragoon-BIN/CUEs sowie MRG/DEFF/BPE-Archive nacheinander und mit festem RAM-/Speicherlimit entpacken |
 | [xbox-connector/](xbox-connector/) | Eigenstaendiger MCP-Connector-Prototyp fuer generische Xbox-Dev-Portal-Tools; bestehende Projekt-Tools dienen ausschliesslich als Referenz |
 
+## CI-Standard
+
+Die verbindliche Anleitung fuer Vibe Code Sessions und alle Projekte steht in [AGENTS.md](AGENTS.md): eigener `vibe/ci-standard-*`-Arbeitsbranch, Draft-PR zur Workflow-Ausloesung und kein Merge auf `main` ohne ausdrueckliche Meilenstein-Freigabe.
+
 ## Warum alles in einem oeffentlichen Repo?
 
 Das Homedroid klont Deployments ohne GitHub-Credentials und kommt deshalb nicht an
